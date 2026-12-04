@@ -75,3 +75,11 @@ cards:
       perform_action: remote.send_command
       target: *receiver_remote
       data: { command: volume_up }
+  - type: button
+    name: AVR-Setup
+    icon: mdi:cog
+    tap_action:
+      action: perform-action
+      perform_action: remote.send_command
+      target: *receiver_remote
+      data: { command: setup }

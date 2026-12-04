@@ -47,9 +47,9 @@ Options changes and ordinary integration reloads do not require an HA restart. *
 
 ## Titles and cover artwork
 
-For NET sources, title, artist and album are shown when the receiver supplies them. Artwork comes from the AVR's `http://<AVR-IP>/album_art.cgi` endpoint through HA's media-image proxy; the integration handles the receiver's embedded CGI header text and refreshes the image on metadata changes.
+For NET sources, title, artist and album are shown when the receiver supplies them. The entity reports the media type `music` for NET audio so HA's media dialog displays the artist under the title. Artwork comes from the AVR's `http://<AVR-IP>/album_art.cgi` endpoint through HA's media-image proxy; the integration handles the receiver's embedded CGI header text and refreshes the image on metadata changes.
 
-When no track title is available, DAB shows the current service name. FM uses a saved name matching the actual frequency, then a reported preset name if available, otherwise the frequency itself. This does **not** add DAB song-title/DLS retrieval: that has not been verified. Not every source provides an image or complete metadata, and Cast playback has its own media entity.
+When no track title is available, DAB shows the current service name. FM uses a saved name matching the actual frequency, then a reported preset name if available, otherwise the frequency itself. If there is no track/station metadata, the current input label is shown instead, for example **HDMI 1 / Media Player**. This does **not** add DAB song-title/DLS retrieval: that has not been verified. Not every source provides an image or complete metadata, and Cast playback has its own media entity.
 
 ## DAB+ and FM radio browsing
 
@@ -127,7 +127,9 @@ Other keys include `up`, `down`, `left`, `right`, `ok`, `back`, `setup`, `mute`,
 
 Playback keys: `play`, `pause`, `play_pause`, `stop`, `next_track`, `previous_track`. Aliases: `enter` → `ok`, `exit` → `back`, `menu` → `setup`, `quick` → `quick_menu`. Commands may be sent as a list with `num_repeats` and `delay_secs`; `hold_secs` is not supported. The remote entity's `commands` attribute lists supported command names. Sending OSD keys does not provide a readable menu or highlighted-item state.
 
-The [example dashboard card](examples/remote-card.yaml) uses standard Home Assistant buttons. Change the target at the `&receiver_remote` YAML anchor to reuse the card for another receiver.
+The [example dashboard card](examples/remote-card.yaml) uses standard Home Assistant buttons, including **AVR Setup**. Change the target at the `&receiver_remote` YAML anchor to reuse the card for another receiver.
+
+The receiver's device page also has **Open AVR setup** and **Open AVR quick menu** buttons. Full Setup opens the receiver's general settings; Quick Menu opens its playback-related shortcut menu. These appear on the AVR's on-screen display (use the TV connected to its HDMI output), not as a full settings UI inside HA. The gear icon in HA's media-player dialog configures the HA entity, not the AVR. HA's default remote dialog does not automatically provide a directional keypad; use the example card for navigation.
 
 ## TuneIn internet radio
 

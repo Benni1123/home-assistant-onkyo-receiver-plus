@@ -84,11 +84,49 @@ class MediaPlayerTest(unittest.IsolatedAsyncioTestCase):
         self.entity.update_tuner_media(b"DSN", b"ENERGY")
         with patch("custom_components.onkyo_receiver_plus.media_player.async_call_later"):
             self.entity.process_update(status.InputSource(Code.SLI, b"10", InputSource("10")))
-        self.assertIsNone(self.entity.media_title)
+        self.assertEqual(self.entity.media_title, "Blu-ray")
         self.entity._current_source = InputSource.DAB
         self.entity.update_tuner_media(b"DSN", b"ENERGY")
         self.entity._attr_state = MediaPlayerState.OFF
         self.assertIsNone(self.entity.media_title)
+
+    async def test_hdmi_label_is_visible_without_media_title(self):
+        source = InputSource("10")
+        self.entity.hass = None
+        self.entity._current_source = source
+        self.entity.update_source_names(
+            {source: "HDMI 1 / Google TV"}, {source: "Google TV"}
+        )
+        self.assertEqual(self.entity.media_title, "HDMI 1 / Google TV")
+        self.entity._attr_media_title = "Actual track"
+        self.assertEqual(self.entity.media_title, "Actual track")
+        self.entity._attr_media_title = None
+        self.entity.update_source_names(
+            {source: "HDMI 2 / Console"}, {source: "Console"}
+        )
+        self.assertEqual(self.entity.media_title, "HDMI 2 / Console")
+
+    async def test_net_audio_is_music_so_frontend_shows_artist(self):
+        from homeassistant.components.media_player import MediaType
+        from custom_components.onkyo_receiver_plus.media_player import NET
+
+        self.entity._current_source = NET
+        self.assertIsNone(self.entity.media_content_type)
+        for code, value in (
+            (b"NTI", b"Google Cast"), (b"NAT", b""),
+            (b"NTI", b"POLSKA JUMPSTYLE"),
+            (b"NAT", b"Mr. Polska, Natte Visstick, & Vieze Asbak"),
+        ):
+            self.entity.update_net_media(code, value)
+        self.assertEqual(self.entity.media_content_type, MediaType.MUSIC)
+        self.assertEqual(
+            self.entity.media_artist, "Mr. Polska, Natte Visstick, & Vieze Asbak"
+        )
+        self.entity._current_source = InputSource.DAB
+        self.assertIsNone(self.entity.media_content_type)
+        self.entity._current_source = NET
+        self.entity._attr_state = MediaPlayerState.OFF
+        self.assertIsNone(self.entity.media_content_type)
 
     async def test_browse_root_lists_tunein_dab_and_fm(self):
         from custom_components.onkyo_receiver_plus.dab import CONTENT_TYPE as DAB_TYPE
@@ -317,6 +355,6 @@ class MediaPlayerTest(unittest.IsolatedAsyncioTestCase):
             self.entity.process_update(
                 status.InputSource(Code.SLI, b"10", InputSource("10"))
             )
-        self.assertIsNone(self.entity.media_title)
+        self.assertEqual(self.entity.media_title, "Blu-ray")
         self.assertIsNone(self.entity.media_artist)
         self.assertIsNone(self.entity.media_image_url)

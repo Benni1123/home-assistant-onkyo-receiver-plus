@@ -94,6 +94,8 @@
       "fm_station_name": {"name": "UKW-Sendername"}
     },
     "button": {
+      "open_setup": {"name": "AVR-Setup öffnen"},
+      "open_quick_menu": {"name": "AVR-Quick-Menü öffnen"},
       "fm_station_save": {"name": "UKW-Sender speichern"},
       "fm_station_delete": {"name": "UKW-Sender löschen"},
       "dab_read_services": {"name": "DAB-Senderliste einlesen (stumm)"}

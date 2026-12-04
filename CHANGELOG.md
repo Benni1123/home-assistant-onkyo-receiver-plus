@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.9
+
+- Show the current input label (including configured name and HDMI prefix) in the media-title area when there is no track or station metadata.
+- Add native device-page buttons for opening full AVR Setup and the separate Quick Menu, respecting receiver-reported menu keys and power state.
+- Add AVR Setup to the example remote card.
+- Show the artist under the title for NET playback (for example Google Cast / YouTube Music). The receiver already reported it, but HA's frontend only displays the artist line when the entity's media type is `music`; the entity now reports that for NET audio.
+
 ## 0.5.8
 
 - Refresh receiver input names and HDMI assignments over the shared connection when opening options, instead of only displaying the startup cache.

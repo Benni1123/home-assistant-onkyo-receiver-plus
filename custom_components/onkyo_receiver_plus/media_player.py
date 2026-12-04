@@ -381,12 +381,12 @@ class OnkyoMediaPlayer(MediaPlayerEntity):
 
     @property
     def media_title(self) -> str | None:
-        """Prefer track metadata; otherwise identify the actual tuned station."""
+        """Prefer track/station metadata, falling back to the current input."""
         if self.state == MediaPlayerState.OFF:
             return None
         if self._attr_media_title:
             return self._attr_media_title
-        if self._current_source == InputSource.DAB:
+        if self._current_source == InputSource.DAB and self._tuner_station_name:
             return self._tuner_station_name
         if self._current_source == InputSource.FM and self._fm_frequency is not None:
             if self._fm is not None:
@@ -397,6 +397,21 @@ class OnkyoMediaPlayer(MediaPlayerEntity):
                 if preset.get("freq") == self._fm_frequency and preset.get("name"):
                     return str(preset["name"])
             return f"FM {self._fm_frequency / 100:g} MHz"
+        if self._current_source is not None:
+            return self.source or self._source_mapping.get(
+                self._current_source, get_meaning(self._current_source)
+            )
+        return None
+
+    @property
+    def media_content_type(self) -> MediaType | None:
+        """Let the frontend show the artist line for network audio."""
+        if self.state == MediaPlayerState.OFF:
+            return None
+        if self._current_source == NET and (
+            self._attr_media_title or self._attr_media_artist
+        ):
+            return MediaType.MUSIC
         return None
 
     def update_tuner_media(self, code: bytes, parameter: bytes) -> None:

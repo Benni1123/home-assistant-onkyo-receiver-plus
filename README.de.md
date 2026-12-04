@@ -47,9 +47,9 @@ Optionsänderungen und gewöhnliches Neuladen benötigen keinen HA-Neustart. **N
 
 ## Titel und Cover
 
-Bei NET-Quellen erscheinen Titel, Interpret und Album, soweit der Receiver sie meldet. Cover werden von `http://<AVR-IP>/album_art.cgi` über HAs Medienbild-Proxy abgerufen. Die Integration entfernt zusätzliche CGI-Header im Bildinhalt und aktualisiert das Bild bei geänderten Metadaten.
+Bei NET-Quellen erscheinen Titel, Interpret und Album, soweit der Receiver sie meldet. Die Entität meldet für NET-Audio den Medientyp `music`, damit HAs Mediendialog den Interpret unter dem Titel anzeigt. Cover werden von `http://<AVR-IP>/album_art.cgi` über HAs Medienbild-Proxy abgerufen. Die Integration entfernt zusätzliche CGI-Header im Bildinhalt und aktualisiert das Bild bei geänderten Metadaten.
 
-Ohne Musiktitel erscheint bei DAB der aktuelle Sendername. Bei FM wird ein zur tatsächlichen Frequenz passender gespeicherter Name verwendet, danach gegebenenfalls ein gemeldeter Preset-Name, sonst die Frequenz. Das ist **kein DAB-Musiktitel-/DLS-Abruf**; dieser ist bisher nicht verifiziert. Nicht jede Quelle liefert Cover oder vollständige Metadaten. Die Cast-Entität hat eigene Mediadaten.
+Ohne Musiktitel erscheint bei DAB der aktuelle Sendername. Bei FM wird ein zur tatsächlichen Frequenz passender gespeicherter Name verwendet, danach gegebenenfalls ein gemeldeter Preset-Name, sonst die Frequenz. Fehlen Titel und Senderdaten, erscheint stattdessen die aktuelle Eingangsbezeichnung, etwa **HDMI 1 / Medienplayer**. Das ist **kein DAB-Musiktitel-/DLS-Abruf**; dieser ist bisher nicht verifiziert. Nicht jede Quelle liefert Cover oder vollständige Metadaten. Die Cast-Entität hat eigene Mediadaten.
 
 ## DAB+ und FM-Radio durchsuchen
 
@@ -127,7 +127,9 @@ Weitere Tasten sind unter anderem `up`, `down`, `left`, `right`, `ok`, `back`, `
 
 Wiedergabetasten: `play`, `pause`, `play_pause`, `stop`, `next_track`, `previous_track`. Aliase: `enter` → `ok`, `exit` → `back`, `menu` → `setup`, `quick` → `quick_menu`. Befehle können als Liste mit `num_repeats` und `delay_secs` gesendet werden; `hold_secs` wird nicht unterstützt. Das Attribut `commands` der Remote-Entität listet die unterstützten Befehlsnamen. Menütasten liefern keinen lesbaren Menüinhalt oder markierten Menüpunkt zurück.
 
-Die [Beispielkarte](examples/remote-card.yaml) nutzt eingebaute HA-Tasten. Ändere das Ziel am YAML-Anker `&receiver_remote`, um die Karte für einen anderen Receiver zu verwenden.
+Die [Beispielkarte](examples/remote-card.yaml) nutzt eingebaute HA-Tasten, inklusive **AVR-Setup**. Ändere das Ziel am YAML-Anker `&receiver_remote`, um die Karte für einen anderen Receiver zu verwenden.
+
+Auf der Geräteseite stehen zusätzlich **AVR-Setup öffnen** und **AVR-Quick-Menü öffnen** bereit. Setup öffnet die allgemeinen Receiver-Einstellungen, das Quick-Menü die Wiedergabe-Schnelleinstellungen. Die Menüs erscheinen im Bildschirmmenü des AVR (am Fernseher an dessen HDMI-Ausgang), nicht als vollständige Einstellungsoberfläche in HA. Das Zahnrad im HA-Medienplayer konfiguriert die HA-Entität, nicht den AVR. Der normale HA-Remote-Dialog stellt kein automatisches Steuerkreuz bereit; dafür die Beispielkarte verwenden.
 
 ## TuneIn-Internetradio
 

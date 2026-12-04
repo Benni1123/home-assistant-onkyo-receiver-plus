@@ -121,6 +121,8 @@
       "fm_station_name": {"name": "FM station name"}
     },
     "button": {
+      "open_setup": {"name": "Open AVR setup"},
+      "open_quick_menu": {"name": "Open AVR quick menu"},
       "fm_station_save": {"name": "Save FM station"},
       "fm_station_delete": {"name": "Delete FM station"},
       "dab_read_services": {"name": "Read DAB service list (muted)"}
