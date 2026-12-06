@@ -36,6 +36,12 @@ KEYS = {
     "setup": (b"OSD", b"MENU"),
     "quick_menu": (b"OSD", b"QUICK"),
     "mute": (b"AMT", b"TG"),
+    "info": (b"DIF", b"TG"),
+    "source_next": (b"SLI", b"UP"),
+    "source_previous": (b"SLI", b"DOWN"),
+    "movie_tv": (b"LMD", b"MOVIE"),
+    "music": (b"LMD", b"MUSIC"),
+    "game": (b"LMD", b"GAME"),
     "play": (b"NTC", b"PLAY"),
     "pause": (b"NTC", b"PAUSE"),
     "play_pause": (b"NTC", b"P/P"),
@@ -44,8 +50,15 @@ KEYS = {
     "previous_track": (b"NTC", b"TRDN"),
 }
 ALIASES = {"enter": "ok", "exit": "back", "menu": "setup", "quick": "quick_menu"}
-POWER_KEYS = {"power_on", "power_off"}
+ZONE_2_KEYS = {
+    "mute": (b"ZMT", b"TG"),
+    "source_next": (b"SLZ", b"UP"),
+    "source_previous": (b"SLZ", b"DOWN"),
+}
+POWER_KEYS = {"power_on", "power_off", "standby"}
 MEDIA_PLAYER_KEYS = {"volume_up", "volume_down", "input"}
+MAIN_COMMANDS = KEYS.keys() | POWER_KEYS | MEDIA_PLAYER_KEYS
+ZONE_2_COMMANDS = ZONE_2_KEYS.keys() | POWER_KEYS | MEDIA_PLAYER_KEYS
 MAX_SEQUENCE_LENGTH = 32
 MIN_DELAY = 0.12
 MAX_DELAY = 10
@@ -56,7 +69,7 @@ async def async_setup_entry(
     entry: OnkyoConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Expose the main-zone remote for the configured eISCP receiver."""
+    """Expose the network remote for the configured eISCP receiver."""
     manager = entry.runtime_data.manager
     async_add_entities([OnkyoRemote(manager)])
 
@@ -75,6 +88,7 @@ class OnkyoRemote(RemoteEntity):
         self._attr_device_info = manager.device_info
         self._command_lock = asyncio.Lock()
         self._menu_keys: dict[str, bytes] = {}
+        self._zone_2_is_on: bool | None = None
 
     @property
     def available(self) -> bool:
@@ -82,10 +96,11 @@ class OnkyoRemote(RemoteEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, list[str]]:
-        return {
-            "commands": sorted(KEYS.keys() | POWER_KEYS | (MEDIA_PLAYER_KEYS - {"input"}))
-            + ["input:<name>"]
-        }
+        commands = (MAIN_COMMANDS - {"input"}) | {"input:<name>"}
+        if self._zone_2_is_on is not None:
+            commands |= {f"zone2:{key}" for key in ZONE_2_COMMANDS - {"input"}}
+            commands.add("zone2:input:<name>")
+        return {"commands": sorted(commands)}
 
     async def async_added_to_hass(self) -> None:
         for callbacks, handler in (
@@ -100,38 +115,44 @@ class OnkyoRemote(RemoteEntity):
             )
         if self.available:
             await self._manager.write(query.Power(Zone.MAIN))
+            await self._manager.write(query.Power(Zone.ZONE2))
 
     async def _on_update(self, message: Status) -> None:
         if isinstance(message, status.Raw) and message.raw_code == DEVICE_INFO_CODE:
             if keys := parse_remote_menu_keys(message.parameter):
                 self._menu_keys = keys
             return
-        if isinstance(message, status.Power) and message.zone is Zone.MAIN:
-            is_on = message.param is status.Power.Param.ON
+        if not isinstance(message, status.Power):
+            return
+        is_on = message.param is status.Power.Param.ON
+        if message.zone is Zone.MAIN:
             if self._attr_is_on != is_on:
                 self._attr_is_on = is_on
+                self.async_write_ha_state()
+        elif message.zone is Zone.ZONE2:
+            first_update = self._zone_2_is_on is None
+            self._zone_2_is_on = is_on
+            if first_update:
                 self.async_write_ha_state()
 
     async def _on_disconnect(self) -> None:
         self._attr_is_on = None
+        self._zone_2_is_on = None
         self.async_write_ha_state()
 
-    def _main_player(self) -> OnkyoMediaPlayer | None:
+    def _player(self, zone: Zone) -> OnkyoMediaPlayer | None:
         players = self.hass.data[DATA_MP_ENTITIES].get(self._manager.entry.entry_id, {})
-        return players.get(Zone.MAIN)
+        return players.get(zone)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         if not self.available:
             raise HomeAssistantError("Receiver is not connected.")
-        await self._manager.write(command.Power(Zone.MAIN, command.Power.Param.ON))
+        await self._set_power(Zone.MAIN, True)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         if not self.available:
             raise HomeAssistantError("Receiver is not connected.")
-        if (player := self._main_player()) is not None:
-            await player.async_turn_off()
-        else:
-            await self._manager.write(command.Power(Zone.MAIN, command.Power.Param.STANDBY))
+        await self._set_power(Zone.MAIN, False)
 
     async def async_send_command(
         self, command: Iterable[str] | str | None = None, **kwargs: Any
@@ -143,7 +164,7 @@ class OnkyoRemote(RemoteEntity):
             command = kwargs.get("command")
         if kwargs.get(ATTR_HOLD_SECS):
             raise ServiceValidationError("Use num_repeats instead of hold_secs for this remote.")
-        parsed: list[tuple[str, str | None]] = []
+        parsed: list[tuple[Zone, str, str | None]] = []
         if command is None:
             command = ()
         if isinstance(command, str):
@@ -152,14 +173,20 @@ class OnkyoRemote(RemoteEntity):
             commands = command
         for item in commands:
             key, colon, argument = item.strip().partition(":")
+            zone = Zone.MAIN
+            valid_keys = MAIN_COMMANDS
+            if key.lower() == "zone2" and colon:
+                key, colon, argument = argument.partition(":")
+                zone = Zone.ZONE2
+                valid_keys = ZONE_2_COMMANDS
             key = key.strip().lower()
             key = ALIASES.get(key, key)
             argument = argument.strip()
             if (key == "input" and not argument) or (
-                key != "input" and (colon or key not in KEYS.keys() | POWER_KEYS | MEDIA_PLAYER_KEYS)
+                key != "input" and (colon or key not in valid_keys)
             ):
                 raise ServiceValidationError(f"Unknown receiver remote key: {key!r}.")
-            parsed.append((key, argument if colon else None))
+            parsed.append((zone, key, argument if colon else None))
         repeats = kwargs.get(ATTR_NUM_REPEATS, DEFAULT_NUM_REPEATS)
         if not parsed or not 1 <= repeats or repeats * len(parsed) > MAX_SEQUENCE_LENGTH:
             raise ServiceValidationError(f"Send between 1 and {MAX_SEQUENCE_LENGTH} remote keys.")
@@ -168,24 +195,29 @@ class OnkyoRemote(RemoteEntity):
             raise ServiceValidationError(f"Delay must be between 0 and {MAX_DELAY} seconds.")
         delay = max(MIN_DELAY, delay)
         async with self._command_lock:
-            for index, (key, argument) in enumerate(parsed * repeats):
+            for index, (zone, key, argument) in enumerate(parsed * repeats):
                 if index:
                     await asyncio.sleep(delay)
-                await self._send_key(key, argument)
+                await self._send_key(zone, key, argument)
 
-    async def _send_key(self, key: str, argument: str | None) -> None:
+    async def _send_key(self, zone: Zone, key: str, argument: str | None) -> None:
         if not self.available:
             raise HomeAssistantError("Receiver is not connected.")
-        if key == "power_on":
-            await self.async_turn_on()
-        elif key == "power_off":
-            await self.async_turn_off()
-        elif self.is_on is not True:
-            raise HomeAssistantError("Turn on the receiver before sending remote keys.")
+        is_on = self.is_on if zone is Zone.MAIN else self._zone_2_is_on
+        if zone is Zone.ZONE2 and is_on is None:
+            raise HomeAssistantError("Zone 2 is not available on the receiver.")
+        if key in POWER_KEYS:
+            if key == "standby":
+                if is_on is None:
+                    raise HomeAssistantError("The receiver power state is not known yet.")
+                key = "power_off" if is_on else "power_on"
+            await self._set_power(zone, key == "power_on")
+        elif is_on is not True:
+            raise HomeAssistantError("Turn on the selected receiver zone before sending remote keys.")
         elif key in MEDIA_PLAYER_KEYS:
-            player = self._main_player()
+            player = self._player(zone)
             if player is None or not player.enabled:
-                raise HomeAssistantError("Enable the receiver's main media player first.")
+                raise HomeAssistantError("Enable the selected zone's media player first.")
             if key == "volume_up":
                 await player.async_volume_up()
             elif key == "volume_down":
@@ -193,7 +225,15 @@ class OnkyoRemote(RemoteEntity):
             elif argument is not None:
                 await player.async_select_source(argument)
         else:
-            code, parameter = KEYS[key]
+            keys = KEYS if zone is Zone.MAIN else ZONE_2_KEYS
+            code, parameter = keys[key]
             await self._manager.write(
                 RawInstruction(code, self._menu_keys.get(key, parameter))
             )
+
+    async def _set_power(self, zone: Zone, turn_on: bool) -> None:
+        if not turn_on and (player := self._player(zone)) is not None:
+            await player.async_turn_off()
+            return
+        parameter = command.Power.Param.ON if turn_on else command.Power.Param.STANDBY
+        await self._manager.write(command.Power(zone, parameter))

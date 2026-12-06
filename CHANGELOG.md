@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.10
+
+- Expand the remote with standby, display info, input stepping, and the Movie/TV, Music, and Game listening-mode buttons from the Onkyo web interface.
+- Add independent Zone 2 controls for power, mute, input, and volume on compatible receivers.
+- Update the example Home Assistant dashboard card with all 24 Main and Zone 2 buttons.
+
 ## 0.5.9
 
 - Show the current input label (including configured name and HDMI prefix) in the media-title area when there is no track or station metadata.

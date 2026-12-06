@@ -1,85 +1,216 @@
-type: grid
-title: Onkyo-Fernbedienung
-columns: 3
-square: false
+type: vertical-stack
 cards:
-  - type: button
-    name: Zurück
-    icon: mdi:arrow-u-left-top
-    tap_action:
-      action: perform-action
-      perform_action: remote.send_command
-      target: &receiver_remote { entity_id: remote.tx_nr6050_fernbedienung }
-      data: { command: back }
-  - type: button
-    icon: mdi:chevron-up
-    name: Hoch
-    tap_action:
-      action: perform-action
-      perform_action: remote.send_command
-      target: *receiver_remote
-      data: { command: up }
-  - type: button
-    name: Quick-Menü
-    icon: mdi:menu-open
-    tap_action:
-      action: perform-action
-      perform_action: remote.send_command
-      target: *receiver_remote
-      data: { command: quick_menu }
-  - type: button
-    name: Links
-    icon: mdi:chevron-left
-    tap_action:
-      action: perform-action
-      perform_action: remote.send_command
-      target: *receiver_remote
-      data: { command: left }
-  - type: button
-    name: OK
-    icon: mdi:check
-    tap_action:
-      action: perform-action
-      perform_action: remote.send_command
-      target: *receiver_remote
-      data: { command: ok }
-  - type: button
-    name: Rechts
-    icon: mdi:chevron-right
-    tap_action:
-      action: perform-action
-      perform_action: remote.send_command
-      target: *receiver_remote
-      data: { command: right }
-  - type: button
-    name: Leiser
-    icon: mdi:volume-minus
-    tap_action:
-      action: perform-action
-      perform_action: remote.send_command
-      target: *receiver_remote
-      data: { command: volume_down }
-  - type: button
-    name: Runter
-    icon: mdi:chevron-down
-    tap_action:
-      action: perform-action
-      perform_action: remote.send_command
-      target: *receiver_remote
-      data: { command: down }
-  - type: button
-    name: Lauter
-    icon: mdi:volume-plus
-    tap_action:
-      action: perform-action
-      perform_action: remote.send_command
-      target: *receiver_remote
-      data: { command: volume_up }
-  - type: button
-    name: AVR-Setup
-    icon: mdi:cog
-    tap_action:
-      action: perform-action
-      perform_action: remote.send_command
-      target: *receiver_remote
-      data: { command: setup }
+  - type: grid
+    title: Onkyo · Main
+    columns: 3
+    square: false
+    cards:
+      - type: button
+        name: Standby / Ein
+        icon: mdi:power
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: &receiver_remote { entity_id: remote.tx_nr6050_fernbedienung }
+          data: { command: standby }
+      - type: markdown
+        content: "&nbsp;"
+      - type: button
+        name: Mute
+        icon: mdi:volume-mute
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: mute }
+      - type: button
+        name: Q.Menu
+        icon: mdi:menu-open
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: quick_menu }
+      - type: button
+        name: Hoch
+        icon: mdi:chevron-up
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: up }
+      - type: button
+        name: Info
+        icon: mdi:information-outline
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: info }
+      - type: button
+        name: Links
+        icon: mdi:chevron-left
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: left }
+      - type: button
+        name: Enter
+        icon: mdi:check
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: ok }
+      - type: button
+        name: Rechts
+        icon: mdi:chevron-right
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: right }
+      - type: button
+        name: Setup
+        icon: mdi:cog
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: setup }
+      - type: button
+        name: Runter
+        icon: mdi:chevron-down
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: down }
+      - type: button
+        name: Return
+        icon: mdi:arrow-u-left-top
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: back }
+      - type: button
+        name: SEL −
+        icon: mdi:skip-previous
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: source_previous }
+      - type: markdown
+        content: Eingang
+      - type: button
+        name: SEL +
+        icon: mdi:skip-next
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: source_next }
+      - type: button
+        name: VOL −
+        icon: mdi:volume-minus
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: volume_down }
+      - type: markdown
+        content: Lautstärke
+      - type: button
+        name: VOL +
+        icon: mdi:volume-plus
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: volume_up }
+      - type: button
+        name: Movie/TV
+        icon: mdi:movie-open-outline
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: movie_tv }
+      - type: button
+        name: Music
+        icon: mdi:music
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: music }
+      - type: button
+        name: Game
+        icon: mdi:gamepad-variant-outline
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: game }
+  - type: grid
+    title: Onkyo · Zone 2
+    columns: 3
+    square: false
+    cards:
+      - type: button
+        name: Standby / Ein
+        icon: mdi:power
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: "zone2:standby" }
+      - type: markdown
+        content: "&nbsp;"
+      - type: button
+        name: Mute
+        icon: mdi:volume-mute
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: "zone2:mute" }
+      - type: button
+        name: SEL −
+        icon: mdi:skip-previous
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: "zone2:source_previous" }
+      - type: markdown
+        content: Eingang
+      - type: button
+        name: SEL +
+        icon: mdi:skip-next
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: "zone2:source_next" }
+      - type: button
+        name: VOL −
+        icon: mdi:volume-minus
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: "zone2:volume_down" }
+      - type: markdown
+        content: Lautstärke
+      - type: button
+        name: VOL +
+        icon: mdi:volume-plus
+        tap_action:
+          action: perform-action
+          perform_action: remote.send_command
+          target: *receiver_remote
+          data: { command: "zone2:volume_up" }

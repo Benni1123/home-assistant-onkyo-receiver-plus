@@ -95,3 +95,65 @@ class RemoteTest(unittest.IsolatedAsyncioTestCase):
         self.manager.write.assert_awaited_once_with(
             command.Power(Zone.MAIN, command.Power.Param.ON)
         )
+
+    async def test_web_remote_keys_match_onkyo_commands(self):
+        for key, code, parameter in (
+            ("info", b"DIF", b"TG"),
+            ("source_previous", b"SLI", b"DOWN"),
+            ("source_next", b"SLI", b"UP"),
+            ("movie_tv", b"LMD", b"MOVIE"),
+            ("music", b"LMD", b"MUSIC"),
+            ("game", b"LMD", b"GAME"),
+        ):
+            await self.remote.async_send_command(key)
+            self.manager.write.assert_awaited_with(RawInstruction(code, parameter))
+
+    async def test_zone_2_keys_work_with_main_in_standby(self):
+        self.remote._attr_is_on = False
+        await self.remote._on_update(status.Power(Code.ZPW, b"01", status.Power.Param.ON))
+        for key, code, parameter in (
+            ("mute", b"ZMT", b"TG"),
+            ("source_previous", b"SLZ", b"DOWN"),
+            ("source_next", b"SLZ", b"UP"),
+        ):
+            await self.remote.async_send_command(f"zone2:{key}")
+            self.manager.write.assert_awaited_with(RawInstruction(code, parameter))
+        await self.remote.async_send_command("zone2:standby")
+        self.manager.write.assert_awaited_with(
+            command.Power(Zone.ZONE2, command.Power.Param.STANDBY)
+        )
+        await self.remote._on_update(status.Power(Code.ZPW, b"00", status.Power.Param.STANDBY))
+        with self.assertRaises(HomeAssistantError):
+            await self.remote.async_send_command("zone2:mute")
+        await self.remote.async_send_command("zone2:standby")
+        self.manager.write.assert_awaited_with(
+            command.Power(Zone.ZONE2, command.Power.Param.ON)
+        )
+        self.assertFalse(self.remote.is_on)
+
+    async def test_zone_2_volume_uses_zone_2_player(self):
+        await self.remote._on_update(status.Power(Code.ZPW, b"01", status.Power.Param.ON))
+        player = SimpleNamespace(enabled=True, async_volume_up=AsyncMock())
+        self.remote.hass.data[DATA_MP_ENTITIES]["entry"][Zone.ZONE2] = player
+        await self.remote.async_send_command("zone2:volume_up")
+        player.async_volume_up.assert_awaited_once()
+        self.manager.write.assert_not_awaited()
+
+    async def test_unavailable_zone_and_main_only_key_are_rejected(self):
+        with self.assertRaises(HomeAssistantError):
+            await self.remote.async_send_command("zone2:standby")
+        with self.assertRaises(ServiceValidationError):
+            await self.remote.async_send_command(["up", "zone2:setup"])
+        self.manager.write.assert_not_awaited()
+
+    async def test_main_standby_toggle_uses_player_for_power_off(self):
+        player = SimpleNamespace(async_turn_off=AsyncMock())
+        self.remote.hass.data[DATA_MP_ENTITIES]["entry"][Zone.MAIN] = player
+        await self.remote.async_send_command("standby")
+        player.async_turn_off.assert_awaited_once()
+        self.manager.write.assert_not_awaited()
+        self.remote._attr_is_on = False
+        await self.remote.async_send_command("standby")
+        self.manager.write.assert_awaited_once_with(
+            command.Power(Zone.MAIN, command.Power.Param.ON)
+        )
