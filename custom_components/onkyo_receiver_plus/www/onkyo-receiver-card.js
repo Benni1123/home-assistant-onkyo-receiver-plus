@@ -10,8 +10,6 @@ const FEATURES = {
 const ARTWORK_GRACE_MS = 3000;
 const RADIO_ARTWORK_GRACE_MS = 23000;
 const ARTWORK_RETRY_DELAYS_MS = [0, 350, 800, 1500, 2500, 4000, 6000, 7500];
-const DIRECTION_HOLD_MS = 400;
-const DIRECTION_REPEAT_MS = 150;
 const NET_SHORTCUTS = [
   ["TuneIn", "net_tunein", "radio"],
   ["Spotify", "net_spotify", "spotify"],
@@ -1238,9 +1236,11 @@ class OnkyoMaterialPlayer extends HTMLElement {
     ui.area.hidden = this.config.show_room_name === false || !areaName;
     ui.name.hidden = this.config.show_device_name === false;
     ui.heading.hidden = ui.area.hidden && ui.name.hidden;
-    ui.history.hidden = !this.entity;
-    ui.settings.hidden = ui.menu.hidden = !this._hass?.user?.is_admin;
-    ui.header.hidden = ui.heading.hidden && (off || (ui.history.hidden && ui.settings.hidden));
+    const admin = this._hass?.user?.is_admin;
+    ui.history.hidden = this.config.show_history_button === false || !this.entity;
+    ui.settings.hidden = this.config.show_settings_button === false || !admin;
+    ui.menu.hidden = this.config.show_menu_button === false || !admin;
+    ui.header.hidden = ui.heading.hidden && (off || (ui.history.hidden && ui.settings.hidden && ui.menu.hidden));
     ui.menu.querySelector('[value="device"]').hidden = !this.deviceId;
     ui.name.textContent = this.config.name ?? attr.friendly_name ?? this.config.entity;
     ui.subtitle.textContent = inactive ? stateLabel : attr.media_title || attr.source || stateLabel;
@@ -1414,6 +1414,11 @@ const REMOTE_MAIN = [
   "volume_down", "spacer", "volume_up",
 ];
 const DIRECTION_KEYS = new Set(["up", "down", "left", "right", "ok"]);
+const DEFAULT_REPEAT_BUTTONS = [
+  ...DIRECTION_KEYS, "back", "volume_down", "volume_up", "source_previous", "source_next",
+  "previous_track", "next_track",
+];
+const REPEAT_INTERVAL = { min: 0.2, max: 3, step: 0.1 };
 const INACTIVE = new Set(["off", "standby", "unknown", "unavailable"]);
 const disconnectMessage = "Fernbedienung nicht verfügbar";
 const BUTTON_SIZES = {
@@ -1427,8 +1432,15 @@ const EDIT_DEFAULTS = {
   net_services: DEFAULT_SERVICES,
   columns: 3,
   button_size: "auto",
+  repeat_buttons: DEFAULT_REPEAT_BUTTONS,
+  repeat_interval: 0.5,
   show_room_name: true,
   show_device_name: true,
+  show_section_dividers: true,
+  show_remote_title: true,
+  show_history_button: true,
+  show_settings_button: true,
+  show_menu_button: true,
 };
 const CARD_MODES = {
   combined: { label: "Player und Fernbedienung", show_player: true, show_remote: true },
@@ -1455,13 +1467,61 @@ const REMOTE_EDIT_FIELDS = [
   { name: "button_size", selector: { select: { options:
     Object.entries(BUTTON_SIZES).map(([value, label]) => ({ value, label })),
   } } },
+  { name: "repeat_buttons", selector: { select: { multiple: true, options:
+    Object.entries(KEYS).filter(([key]) => key !== "sound_mode")
+      .map(([value, [label]]) => ({ value, label })),
+  } } },
+  { name: "repeat_interval", selector: { number: { ...REPEAT_INTERVAL, mode: "box" } } },
 ];
 const EDIT_LABELS = {
   card_mode: "Kartenmodus", entity: "Media Player", remote: "Onkyo-Fernbedienung", player_style: "Design",
   columns: "Spalten für die Fernbedienung",
   button_size: "Tastengröße",
+  repeat_buttons: "Tasten mit Haltewiederholung",
+  repeat_interval: "Wiederholintervall beim Halten (Sekunden)",
   net_services: "Dienste im Popup",
 };
+const EXTRA_POSITIONS = {
+  above_player: "Über dem Player", below_player: "Unter dem Player",
+  above_remote: "Über der Fernbedienung", below_remote: "Unter der Fernbedienung",
+};
+const EXTRA_STYLES = { list: "Kompakte Liste", tiles: "Kacheln", chips: "Kleine Statusanzeigen" };
+const EXTRA_VISIBILITY = { always: "Immer", active: "Wenn der Receiver aktiv ist", on: "Nur im Zustand Ein" };
+const extraSelect = options => ({ select: {
+  options: Object.entries(options).map(([value, label]) => ({ value, label })),
+} });
+const EXTRA_FIELDS = [
+  { name: "title", selector: { text: {} } },
+  { name: "position", selector: extraSelect(EXTRA_POSITIONS) },
+  { name: "design", selector: extraSelect(EXTRA_STYLES) },
+  { name: "visibility", selector: extraSelect(EXTRA_VISIBILITY) },
+  { name: "entities", selector: { entity: { multiple: true } } },
+];
+const EXTRA_LABELS = { title: "Überschrift (optional)", position: "Position",
+  design: "Darstellung", visibility: "Sichtbarkeit", entities: "Entitäten" };
+const extraEntityId = entry => typeof entry === "string" ? entry : entry.entity;
+
+function extraTile(entry) {
+  const entity = extraEntityId(entry);
+  const config = { type: "tile", entity };
+  if (typeof entry !== "string") {
+    if (entry.name) config.name = entry.name;
+    if (entry.icon) config.icon = entry.icon;
+  }
+  const domain = entity.split(".")[0];
+  if (["switch", "input_boolean", "light", "fan"].includes(domain)) {
+    config.icon_tap_action = { action: "toggle" };
+  } else if (["number", "input_number"].includes(domain)) {
+    config.features = [{ type: "numeric-input", style: "slider" }];
+  }
+  return config;
+}
+
+function extraVisible(group, state) {
+  if (group.visibility === "on") return state === "on";
+  if (group.visibility === "active") return isActive(state);
+  return true;
+}
 
 function isActive(state) {
   return Boolean(state && !INACTIVE.has(state));
@@ -1527,6 +1587,14 @@ class OnkyoReceiverCard extends HTMLElement {
         :host { display: block; }
         [hidden] { display: none !important; }
          .card { overflow: clip; }
+         .card.section-dividers { --section-divider: var(--divider-color); }
+         .card.material-you.section-dividers {
+           --section-divider: color-mix(in srgb, var(--divider-color) 60%, transparent);
+         }
+         .section-dividers > :not([hidden]) ~ :not([hidden]),
+         .section-dividers .extra-group:not([hidden]) ~ .extra-group:not([hidden]) {
+           border-top: 1px solid var(--section-divider);
+         }
          .player {
           --ha-card-background: transparent;
           --ha-card-border-width: 0px;
@@ -1535,14 +1603,8 @@ class OnkyoReceiverCard extends HTMLElement {
         }
         .remote {
           --key-height: 39px; --key-gap: 4px;
-          padding: 12px 16px 16px; border-top: 1px solid var(--divider-color);
-        }
-        .material-you .remote {
-          background: color-mix(in srgb,
-            var(--md-sys-color-surface-container-high, var(--secondary-background-color)) 32%, transparent);
-          border-color: color-mix(in srgb, var(--divider-color) 60%, transparent);
-        }
-        .remote-only .remote { border-top: 0; }
+           padding: 12px 16px 16px;
+         }
         @media (pointer: coarse) {
           .remote[data-button-size="auto"] { --key-height: 48px; --key-gap: 6px; }
         }
@@ -1552,13 +1614,15 @@ class OnkyoReceiverCard extends HTMLElement {
           display: flex; align-items: center; justify-content: space-between;
           gap: 8px; flex-wrap: wrap; margin-bottom: 10px;
         }
-        .remote-title {
+         .remote-header:not(:has(> :not([hidden]))) { display: none; }
+         .remote-title {
           display: flex; align-items: center; gap: 6px;
           color: var(--secondary-text-color); font-size: 13px; font-weight: 600;
         }
         .remote-title ha-icon { --mdc-icon-size: 17px; }
-        .zones {
-          display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px;
+         .zones {
+           display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px;
+           margin-inline-start: auto;
           background: var(--md-sys-color-surface-container-high, var(--secondary-background-color));
         }
         button {
@@ -1593,6 +1657,11 @@ class OnkyoReceiverCard extends HTMLElement {
           background: var(--md-sys-color-primary, var(--primary-color));
           color: var(--md-sys-color-on-primary, var(--text-primary-color));
         }
+        .keys .repeatable {
+          touch-action: manipulation;
+          user-select: none;
+          -webkit-touch-callout: none;
+        }
         ha-icon { --mdc-icon-size: 18px; }
         .message { margin: 8px 0 0; color: var(--secondary-text-color); font-size: 12px; }
         .player > .message { margin: 0; padding: 14px; }
@@ -1601,6 +1670,39 @@ class OnkyoReceiverCard extends HTMLElement {
           border: 1px solid var(--divider-color); border-radius: 8px; font: inherit;
           color: var(--primary-text-color); background: var(--card-background-color);
          }
+         .extra-group {
+           padding: 8px 16px;
+           --ha-card-background: transparent;
+           --ha-card-border-width: 0px;
+           --ha-card-box-shadow: none;
+         }
+         .extra-group h3 {
+           margin: 4px 0 8px; color: var(--secondary-text-color); font-size: 13px;
+         }
+         .extra-group hui-entities-card { display: block; margin-inline: -16px; }
+         .extra-tiles {
+           display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+           gap: 8px;
+         }
+         .extra-tile { min-width: 0; }
+         .extra-tile.wide { grid-column: 1 / -1; }
+         .extra-tiles hui-tile-card {
+           display: block; min-width: 0;
+           --ha-card-background: var(--md-sys-color-surface-container-high,
+             color-mix(in srgb, var(--primary-text-color) 7%, transparent));
+           --ha-card-border-radius: 16px;
+         }
+         .extra-detail {
+           display: block; padding: 3px 8px 0; font-size: 11px;
+           color: var(--secondary-text-color); font-variant-numeric: tabular-nums;
+         }
+         .extra-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+         .extra-chip {
+           display: inline-flex; align-items: center; gap: 6px;
+           min-height: 32px; border-radius: 999px; padding: 0 10px; font-size: 12px;
+           font-variant-numeric: tabular-nums;
+         }
+         .extra-chip ha-state-icon { --mdc-icon-size: 15px; }
          .material-you .sound-modes {
            min-height: 48px; padding-inline: 14px; border: 0; border-radius: 16px;
            color: var(--md-sys-color-on-secondary-container, var(--primary-text-color));
@@ -1608,7 +1710,10 @@ class OnkyoReceiverCard extends HTMLElement {
          }
       </style>
        <ha-card class="card">
+         <div data-extra-position="above_player" hidden></div>
          <div class="player" hidden></div>
+         <div data-extra-position="below_player" hidden></div>
+         <div data-extra-position="above_remote" hidden></div>
         <section class="remote" aria-label="Onkyo-Fernbedienung" hidden>
           <header class="remote-header">
             <span class="remote-title"><ha-icon icon="mdi:remote"></ha-icon>Fernbedienung</span>
@@ -1620,11 +1725,16 @@ class OnkyoReceiverCard extends HTMLElement {
           <div class="keys"></div>
           <select class="sound-modes" aria-label="Tonmodus wählen" hidden></select>
           <p class="message" role="status" hidden></p>
-        </section>
+         </section>
+         <div data-extra-position="below_remote" hidden></div>
       </ha-card>`;
     this._card = this.shadowRoot.querySelector(".card");
     this._player = this.shadowRoot.querySelector(".player");
+    this._extraSlots = Object.fromEntries([...this.shadowRoot.querySelectorAll("[data-extra-position]")]
+      .map(slot => [slot.dataset.extraPosition, slot]));
+    this._extraGroups = [];
     this._remote = this.shadowRoot.querySelector(".remote");
+    this._remoteTitle = this._remote.querySelector(".remote-title");
     this._remote.addEventListener("click", showPressRipple, { capture: true });
     this._zones = this.shadowRoot.querySelector(".zones");
     this._keys = this.shadowRoot.querySelector(".keys");
@@ -1658,9 +1768,12 @@ class OnkyoReceiverCard extends HTMLElement {
     }
     this._config = config;
     this._card.classList.toggle("material-you", config.player_style === "material_you");
-    this._card.classList.toggle("remote-only", !showPlayer);
+    this._card.classList.toggle("section-dividers", config.show_section_dividers !== false);
+    this._remoteTitle.hidden = config.show_remote_title === false;
     this._player.hidden = !showPlayer;
     this._loadPlayer(config);
+    this._loadExtras(config.extra_groups ?? []);
+    this._updateExtras();
     this._renderKeys();
   }
 
@@ -1693,18 +1806,122 @@ class OnkyoReceiverCard extends HTMLElement {
   getCardSize() {
     const size = this._playerCard?.getCardSize?.();
     const playerSize = showsPlayer(this._config) ? (Number.isFinite(size) ? size : 4) : 0;
-    if (this._remote.hidden) return Math.max(1, playerSize);
+    const extrasSize = this._extraGroups.reduce((total, { section }) => section.hidden ? total
+      : total + Math.max(1, Math.ceil(section.getBoundingClientRect().height / 50)), 0);
+    if (this._remote.hidden) return Math.max(1, playerSize + extrasSize);
     const rows = Math.ceil(this._keys.childElementCount / (this._config.columns ?? EDIT_DEFAULTS.columns));
     const styles = getComputedStyle(this._remote);
     const rowHeight = parseFloat(styles.getPropertyValue("--key-height")) +
       parseFloat(styles.getPropertyValue("--key-gap"));
-    return playerSize + 1 + Math.ceil(rows * Math.max(50, rowHeight || 50) / 50);
+    return playerSize + extrasSize + 1 + Math.ceil(rows * Math.max(50, rowHeight || 50) / 50);
   }
 
   set hass(hass) {
     this._hass = hass;
     if (this._playerCard) this._playerCard.hass = hass;
+    this._updateExtras();
     this._updateRemote();
+  }
+
+  async _loadExtras(groups) {
+    const signature = JSON.stringify(groups);
+    if (signature === this._extrasSignature) return;
+    this._extrasSignature = signature;
+    this._extraGroups = [];
+    for (const slot of Object.values(this._extraSlots)) slot.replaceChildren();
+    const configured = groups.filter(group => group.entities?.length);
+    if (!configured.length) return;
+    try {
+      const helpers = await window.loadCardHelpers();
+      if (signature !== this._extrasSignature) return;
+      for (const group of configured) {
+        const section = document.createElement("section");
+        section.className = "extra-group";
+        const body = document.createElement("div");
+        if (group.title) {
+          const title = document.createElement("h3");
+          title.textContent = group.title;
+          section.append(title);
+        }
+        section.append(body);
+        const cards = [], readouts = [];
+        if (group.design === "chips") {
+          body.className = "extra-chips";
+          for (const entry of group.entities) {
+            const entity = extraEntityId(entry);
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "extra-chip";
+            const icon = document.createElement("ha-state-icon");
+            const text = document.createElement("span");
+            chip.append(icon, text);
+            chip.addEventListener("click", () => this.dispatchEvent(new CustomEvent("hass-more-info", {
+              detail: { entityId: entity }, bubbles: true, composed: true,
+            })));
+            body.append(chip);
+            readouts.push({ entity, text, chip, icon, name: entry.name, glyph: entry.icon });
+          }
+        } else if (group.design === "tiles") {
+          body.className = "extra-tiles";
+          for (const entry of group.entities) {
+            const config = extraTile(entry);
+            const tile = helpers.createCardElement(config);
+            const wrapper = document.createElement("div");
+            wrapper.className = "extra-tile";
+            if (config.features?.length || entry.full_width === true) wrapper.classList.add("wide");
+            wrapper.append(tile);
+            if (entry.detail_entity) {
+              const text = document.createElement("small");
+              text.className = "extra-detail";
+              wrapper.append(text);
+              readouts.push({ entity: entry.detail_entity, text });
+            }
+            cards.push(tile);
+            body.append(wrapper);
+          }
+        } else {
+          const list = helpers.createCardElement({
+            type: "entities", entities: group.entities, state_color: true, show_header_toggle: false,
+          });
+          cards.push(list);
+          body.append(list);
+        }
+        this._extraGroups.push({ section, cards, group, readouts });
+        (this._extraSlots[group.position] ?? this._extraSlots.below_remote).append(section);
+      }
+      this._updateExtras();
+    } catch (error) {
+      if (signature !== this._extrasSignature) return;
+      const message = document.createElement("p");
+      message.className = "extra-group message";
+      message.textContent = error.message || "Die zusätzlichen Entitäten konnten nicht geladen werden.";
+      this._extraSlots.below_remote.append(message);
+      this._updateExtras();
+    }
+  }
+
+  _updateExtras() {
+    const state = this._hass?.states[this._config?.entity]?.state;
+    for (const { section, cards, group, readouts } of this._extraGroups) {
+      section.hidden = !extraVisible(group, state);
+      if (!this._hass) continue;
+      for (const element of cards) element.hass = this._hass;
+      for (const { entity, text, chip, icon, name, glyph } of readouts) {
+        const current = this._hass.states[entity];
+        const display = current ? this._hass.formatEntityState(current) : "—";
+        const label = name ?? current?.attributes.friendly_name ?? entity;
+        text.textContent = chip && name ? `${name} · ${display}` : display;
+        if (chip) chip.setAttribute("aria-label", `${label}: ${display}`);
+        if (icon) {
+          icon.hass = this._hass;
+          icon.stateObj = current;
+          icon.icon = glyph;
+        }
+      }
+    }
+    for (const slot of Object.values(this._extraSlots)) {
+      slot.hidden = ![...slot.children].some(child => !child.hidden);
+    }
   }
 
   async _loadPlayer(config) {
@@ -1749,6 +1966,8 @@ class OnkyoReceiverCard extends HTMLElement {
       button.setAttribute("aria-pressed", String(zone === this._zone));
     }
     this._zones.hidden = Array.from(this._zones.children).some(button => button.hidden);
+    const repeatButtons = Array.isArray(this._config.repeat_buttons)
+      ? this._config.repeat_buttons : EDIT_DEFAULTS.repeat_buttons;
     for (const key of layout(this._config, this._zone)) {
       if (key === "spacer") {
         const spacer = document.createElement("div");
@@ -1772,7 +1991,10 @@ class OnkyoReceiverCard extends HTMLElement {
         button.dataset.command = command;
         if (key === "sound_mode") button.setAttribute("aria-expanded", "false");
          button.classList.toggle("direction", DIRECTION_KEYS.has(key));
-         if (DIRECTION_KEYS.has(key)) this._enableDirectionHold(button, action);
+         if (key !== "sound_mode" && repeatButtons.includes(key)) {
+           button.classList.add("repeatable");
+           this._enableKeyHold(button, action);
+         }
         this._keys.append(button);
       }
     }
@@ -1791,13 +2013,18 @@ class OnkyoReceiverCard extends HTMLElement {
     hold.listeners.abort();
   }
 
-  _enableDirectionHold(button, action) {
+  _enableKeyHold(button, action) {
     button.addEventListener("contextmenu", event => event.preventDefault());
     button.addEventListener("pointerdown", event => {
       if (event.button !== 0 || !event.isPrimary || this._directionHold) return;
       delete button.dataset.suppressClick;
       if (button.dataset.disabledReason || this._remote.hidden) return;
 
+      const configured = this._config.repeat_interval;
+      const seconds = Number.isFinite(configured)
+        ? Math.min(REPEAT_INTERVAL.max, Math.max(REPEAT_INTERVAL.min, configured))
+        : EDIT_DEFAULTS.repeat_interval;
+      const interval = seconds * 1000;
       const { pointerId } = event;
       const listeners = new AbortController();
       const { signal } = listeners;
@@ -1826,12 +2053,13 @@ class OnkyoReceiverCard extends HTMLElement {
 
       const repeat = async () => {
         button.dataset.suppressClick = "true";
+        const started = performance.now();
         const sent = await action();
         if (this._directionHold !== hold) return;
-        if (sent) hold.timer = setTimeout(repeat, DIRECTION_REPEAT_MS);
+        if (sent) hold.timer = setTimeout(repeat, Math.max(0, interval - (performance.now() - started)));
         else this._stopDirectionHold();
       };
-      hold.timer = setTimeout(repeat, DIRECTION_HOLD_MS);
+      hold.timer = setTimeout(repeat, interval);
     });
   }
 
@@ -1919,12 +2147,12 @@ class OnkyoReceiverCardEditor extends HTMLElement {
       <style>
         :host { display: block; }
         [hidden] { display: none !important; }
-        .options, .source-icons, .remote-layout {
+        .options, .source-icons, .remote-layout, .extra-editor {
           margin-block: 12px; padding: 12px; border-radius: 20px;
           background: var(--md-sys-color-surface-container, var(--secondary-background-color));
         }
         .source-icons summary { cursor: pointer; padding: 8px; }
-        .source-icons select { width: 100%; margin-block: 8px; }
+        .source-picker { margin-block: 8px; }
         .options ha-switch { display: block; width: 100%; }
         .options ha-switch::part(base) {
           box-sizing: border-box; min-height: 44px; width: 100%;
@@ -1937,12 +2165,34 @@ class OnkyoReceiverCardEditor extends HTMLElement {
         .tabs button[aria-pressed="true"] { background: var(--primary-color); color: var(--text-primary-color); }
         .row { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 32px); gap: 4px; margin: 4px 0; }
         .add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; margin-top: 8px; }
-        select, button {
+        button {
           min-width: 0; min-height: 40px; border: 0; border-radius: 20px; font: inherit;
           color: var(--md-sys-color-on-secondary-container, var(--primary-text-color));
           background: var(--md-sys-color-secondary-container, var(--card-background-color));
         }
-        select { padding: 0 8px; }
+        .editor-picker { display: block; min-width: 0; width: 100%; }
+        .editor-picker button {
+          display: flex; align-items: center; gap: 8px; width: 100%;
+          padding-inline: 12px; text-align: start;
+        }
+        .editor-picker button span {
+          flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+        }
+        .editor-picker button ha-icon { flex: none; }
+        .editor-picker::part(menu) {
+          min-width: min(230px, calc(100vw - 32px)); max-width: calc(100vw - 32px);
+          border-radius: 20px; padding: 6px;
+          background: var(--md-sys-color-surface-container-high, var(--card-background-color));
+        }
+        .editor-picker ha-dropdown-item::part(base) { border-radius: 12px; }
+        .extra-editor summary { cursor: pointer; padding: 8px; }
+        .extra-edit-group {
+          padding: 12px; margin-block: 8px; border-radius: 16px;
+          background: var(--md-sys-color-surface-container-low, var(--card-background-color));
+        }
+         .extra-edit-actions { display: flex; justify-content: flex-end; gap: 4px; margin-top: 8px; }
+         .extra-edit-actions button { min-width: 40px; }
+         .extra-aliases { margin-top: 8px; }
         button { cursor: pointer; }
         button:disabled { opacity: .4; cursor: default; }
         ha-icon { --mdc-icon-size: 18px; }
@@ -1951,14 +2201,24 @@ class OnkyoReceiverCardEditor extends HTMLElement {
       <ha-form class="service-options"></ha-form>
       <div class="options">
         <ha-switch size="s" data-option="show_room_name" hidden>Raumname anzeigen</ha-switch>
-        <ha-switch size="s" data-option="show_device_name" hidden>Gerätename anzeigen</ha-switch>
+         <ha-switch size="s" data-option="show_device_name" hidden>Gerätename anzeigen</ha-switch>
+         <ha-switch size="s" data-option="show_history_button" hidden>Verlaufstaste anzeigen</ha-switch>
+         <ha-switch size="s" data-option="show_settings_button" hidden>Einstellungstaste anzeigen</ha-switch>
+         <ha-switch size="s" data-option="show_menu_button" hidden>Menütaste anzeigen</ha-switch>
+         <ha-switch size="s" data-option="show_section_dividers">Trennlinien zwischen Bereichen</ha-switch>
+         <ha-switch size="s" data-option="show_remote_title">Überschrift „Fernbedienung“ anzeigen</ha-switch>
       </div>
       <details class="source-icons" hidden>
         <summary>Eingangssymbole anpassen</summary>
-        <select aria-label="Eingang für das Symbol wählen"></select>
+         <div class="source-picker"></div>
         <ha-form></ha-form>
-      </details>
-      <div class="remote-layout" hidden>
+       </details>
+       <details class="extra-editor">
+         <summary>Zusätzliche Entitäten</summary>
+         <div class="extra-edit-groups"></div>
+         <div class="extra-edit-actions"></div>
+       </details>
+       <div class="remote-layout" hidden>
         <ha-form class="remote-options"></ha-form>
         <p>Die Tasten werden zeilenweise von links nach rechts angeordnet. Mit Platzhaltern bleiben Felder frei.</p>
         <div class="tabs" role="group" aria-label="Hörzone bearbeiten">
@@ -1968,15 +2228,20 @@ class OnkyoReceiverCardEditor extends HTMLElement {
         <div class="main"></div><div class="zone2"></div>
       </div>`;
     this._remoteLayout = this.shadowRoot.querySelector(".remote-layout");
+    this._extraEditor = this.shadowRoot.querySelector(".extra-edit-groups");
+    const addGroup = keyButton("plus", "Bereich hinzufügen", () => {
+      this._saveExtras([...(this._config.extra_groups ?? []), { position: "below_remote", entities: [] }]);
+      this._extraEditor.lastElementChild?.querySelector("summary").focus();
+    }, true);
+    this.shadowRoot.querySelector(".extra-editor > .extra-edit-actions").append(addGroup);
     const iconPanel = this.shadowRoot.querySelector(".source-icons");
-    this._iconSource = iconPanel.querySelector("select");
+    this._sourcePicker = iconPanel.querySelector(".source-picker");
     this._iconForm = iconPanel.querySelector("ha-form");
     this._iconForm.schema = [{ name: "icon", selector: { icon: {} } }];
     this._iconForm.computeLabel = () => "Symbol (leer = automatisch)";
-    this._iconSource.onchange = () => this._updateSourceIcons();
     this._iconForm.addEventListener("value-changed", event => {
       event.stopPropagation();
-      const source = this._iconSource.value;
+      const source = this._iconSource;
       if (!source) return;
       const icons = { ...this._config.source_icons, [source]: event.detail.value.icon };
       if (!icons[source]) delete icons[source];
@@ -2026,6 +2291,7 @@ class OnkyoReceiverCardEditor extends HTMLElement {
     for (const [form] of this._forms) {
       form.hass = hass;
     }
+    for (const form of this._extraEditor.querySelectorAll("ha-form")) form.hass = hass;
     this._updateSourceIcons();
   }
 
@@ -2034,14 +2300,19 @@ class OnkyoReceiverCardEditor extends HTMLElement {
     const state = this._hass?.states[this._config.entity];
     const icons = this._config.source_icons ?? {};
     const sources = [...new Set([...(state?.attributes?.source_list ?? []), "TuneIn", ...Object.keys(icons)])];
-    const select = this._iconSource;
-    if (JSON.stringify(sources) !== select.dataset.options) {
-      const previous = select.value;
-      select.replaceChildren(...sources.map(source => new Option(source, source)));
-      if (sources.includes(previous)) select.value = previous;
-      select.dataset.options = JSON.stringify(sources);
+    const options = sources.map(source => [source, source, icons[source] || sourceIcon(source)]);
+    const signature = JSON.stringify(options);
+    if (signature !== this._sourcePicker.dataset.options) {
+      if (!sources.includes(this._iconSource)) this._iconSource = sources[0];
+      this._sourcePicker.replaceChildren(this._picker(
+        "Eingang für das Symbol wählen", options, this._iconSource, source => {
+          this._iconSource = source;
+          this._updateSourceIcons();
+        },
+      ));
+      this._sourcePicker.dataset.options = signature;
     }
-    const icon = Object.hasOwn(icons, select.value) ? icons[select.value] : "";
+    const icon = Object.hasOwn(icons, this._iconSource) ? icons[this._iconSource] : "";
     if (this._iconForm.data?.icon !== icon) this._iconForm.data = { icon };
   }
 
@@ -2052,6 +2323,7 @@ class OnkyoReceiverCardEditor extends HTMLElement {
     this.shadowRoot.querySelector(".service-options").hidden = !showsPlayer(config) || config.player_style !== "material_you";
     this.shadowRoot.querySelector(".source-icons").hidden = !showsPlayer(config) || config.player_style !== "material_you";
     this._updateSourceIcons();
+    this._syncExtraEditor();
     for (const [form, fields] of this._forms) {
       form.data = Object.fromEntries(fields.map(({ name }) => [
         name, name === "card_mode" ? cardMode(config) : (config[name] ?? EDIT_DEFAULTS[name] ?? ""),
@@ -2060,7 +2332,8 @@ class OnkyoReceiverCardEditor extends HTMLElement {
     for (const toggle of this._switches) {
       const option = toggle.dataset.option;
       toggle.checked = config[option] ?? EDIT_DEFAULTS[option];
-      toggle.hidden = !showsPlayer(config) || config.player_style !== "material_you";
+      toggle.hidden = option === "show_remote_title" ? !remoteVisible
+        : option !== "show_section_dividers" && (!showsPlayer(config) || config.player_style !== "material_you");
     }
     this._remoteLayout.hidden = !remoteVisible;
     if (!remoteVisible) return;
@@ -2082,20 +2355,141 @@ class OnkyoReceiverCardEditor extends HTMLElement {
     }));
   }
 
+  _saveExtras(groups) {
+    this._save({ extra_groups: groups.length ? groups : undefined });
+  }
+
+  _syncExtraEditor() {
+    const groups = this._config?.extra_groups ?? [];
+    while (this._extraEditor.children.length > groups.length) this._extraEditor.lastElementChild.remove();
+    groups.forEach((group, index) => {
+      if (!this._extraEditor.children[index]) this._extraEditor.append(this._extraEditorGroup(index));
+      const panel = this._extraEditor.children[index];
+      panel.querySelector("summary").textContent = group.title || `Bereich ${index + 1}`;
+      const form = panel.querySelector("ha-form");
+      const aliases = panel.querySelector(".extra-aliases");
+      aliases.hidden = !group.entities?.length;
+      const data = {
+        title: group.title ?? "", position: group.position ?? "below_remote",
+        design: group.design ?? "list", visibility: group.visibility ?? "always",
+        entities: (group.entities ?? []).map(extraEntityId),
+      };
+      if (JSON.stringify(form.data) !== JSON.stringify(data)) form.data = data;
+      this._syncExtraAliases(aliases.querySelector("ha-form"), group.entities ?? []);
+      panel.querySelector(".earlier").disabled = index === 0;
+      panel.querySelector(".later").disabled = index === groups.length - 1;
+    });
+  }
+
+  _extraEditorGroup(index) {
+    const panel = document.createElement("details");
+    panel.className = "extra-edit-group";
+    panel.open = true;
+    const summary = document.createElement("summary");
+    const form = document.createElement("ha-form");
+    form.hass = this._hass;
+    form.schema = EXTRA_FIELDS;
+    form.computeLabel = field => EXTRA_LABELS[field.name];
+    form.addEventListener("value-changed", event => {
+      event.stopPropagation();
+      const groups = [...this._config.extra_groups];
+      const group = groups[index];
+      const saved = new Map((group.entities ?? []).map(entry => [extraEntityId(entry), entry]));
+      const { entities = [], ...options } = event.detail.value;
+      groups[index] = { ...group, ...options, entities: entities.map(entity => saved.get(entity) ?? entity) };
+      this._saveExtras(groups);
+    });
+    const aliases = document.createElement("details");
+    aliases.className = "extra-aliases";
+    const aliasSummary = document.createElement("summary");
+    aliasSummary.textContent = "Anzeigenamen anpassen";
+    const aliasForm = document.createElement("ha-form");
+    aliasForm.hass = this._hass;
+    aliasForm.computeLabel = ({ name }) => this._hass?.states[name]?.attributes.friendly_name ?? name;
+    aliasForm.addEventListener("value-changed", event => {
+      event.stopPropagation();
+      const groups = [...this._config.extra_groups];
+      const group = groups[index];
+      const changes = event.detail.value;
+      const entities = group.entities.map(entry => {
+        const entity = extraEntityId(entry);
+        if (!Object.hasOwn(changes, entity)) return entry;
+        const name = changes[entity]?.trim();
+        const updated = typeof entry === "string" ? { entity } : { ...entry };
+        if (name) updated.name = name;
+        else delete updated.name;
+        return Object.keys(updated).length === 1 ? entity : updated;
+      });
+      groups[index] = { ...group, entities };
+      this._saveExtras(groups);
+    });
+    aliases.append(aliasSummary, aliasForm);
+    const actions = document.createElement("div");
+    actions.className = "extra-edit-actions";
+    const move = offset => {
+      const groups = [...this._config.extra_groups];
+      const target = index + offset;
+      [groups[index], groups[target]] = [groups[target], groups[index]];
+      this._saveExtras(groups);
+      this._extraEditor.children[target].querySelector("summary").focus();
+    };
+    const earlier = keyButton("arrow-up", "Bereich nach oben", () => move(-1));
+    earlier.className = "earlier";
+    const later = keyButton("arrow-down", "Bereich nach unten", () => move(1));
+    later.className = "later";
+    const remove = keyButton("close", "Bereich entfernen", () =>
+      this._saveExtras(this._config.extra_groups.filter((_, position) => position !== index)));
+    actions.append(earlier, later, remove);
+    panel.append(summary, form, aliases, actions);
+    return panel;
+  }
+
+  _syncExtraAliases(form, entities) {
+    const keys = entities.map(extraEntityId);
+    if (JSON.stringify(keys) !== JSON.stringify(form.schema?.map(field => field.name))) {
+      form.schema = keys.map(name => ({ name, selector: { text: {} } }));
+    }
+    const data = Object.fromEntries(entities.map(entry => [extraEntityId(entry), entry.name ?? ""]));
+    if (JSON.stringify(form.data) !== JSON.stringify(data)) form.data = data;
+  }
+
+  _picker(label, options, current, onSelect) {
+    const dropdown = document.createElement("ha-dropdown");
+    dropdown.className = "editor-picker";
+    dropdown.setAttribute("placement", "bottom-start");
+    dropdown.innerHTML = `
+      <button type="button" class="picker-trigger" slot="trigger">
+        <span></span><ha-icon icon="mdi:chevron-down"></ha-icon>
+      </button>`;
+    const trigger = dropdown.firstElementChild;
+    const text = trigger.querySelector("span");
+    const items = options.map(([value, name, icon]) => dropdownItem(value, name, icon));
+    dropdown.append(...items);
+
+    const select = (value) => {
+      const option = options.find(([key]) => key === value);
+      if (!option) return;
+      dropdown.dataset.value = value;
+      text.textContent = option[1];
+      trigger.setAttribute("aria-label", `${label}: ${option[1]}`);
+      for (const item of items) item.toggleAttribute("selected", item.getAttribute("value") === value);
+    };
+    select(current ?? options[0]?.[0]);
+    dropdown.addEventListener("wa-select", event => {
+      const value = event.detail.item.value;
+      select(value);
+      onSelect?.(value);
+    });
+    return dropdown;
+  }
+
   _renderLayout(zone) {
     const panel = this.shadowRoot.querySelector(`.${zone}`);
     const buttons = layout(this._config, zone);
     const available = zone === "main" ? [...Object.keys(KEYS), "spacer"] : [...new Set(ZONE_2)];
     const configKey = zone === "main" ? "buttons" : "zone2_buttons";
-    const choose = (label, current) => {
-      const select = document.createElement("select");
-      select.setAttribute("aria-label", label);
-      for (const key of available) {
-        select.add(new Option(key === "spacer" ? "Platzhalter" : KEYS[key][0], key));
-      }
-      if (current) select.value = current;
-      return select;
-    };
+    const options = available.map(key => key === "spacer"
+      ? [key, "Platzhalter", "square-outline"] : [key, ...KEYS[key]]);
     const update = (operation, focusIndex, focusAction) => {
       const next = [...buttons];
       operation(next);
@@ -2106,12 +2500,12 @@ class OnkyoReceiverCardEditor extends HTMLElement {
     buttons.forEach((key, index) => {
       const row = document.createElement("div");
       row.className = "row";
-      const select = choose(`Taste ${index + 1} – ${zone}`, key);
-      select.addEventListener("change", () => update(next => { next[index] = select.value; }, index, "select"));
+      const select = this._picker(`Taste ${index + 1} – ${zone}`, options, key, value =>
+        update(next => { next[index] = value; }, index, ".picker-trigger"));
       const move = offset => {
         const destination = index + offset;
         const canContinue = destination + offset >= 0 && destination + offset < buttons.length;
-        const focus = canContinue ? (offset < 0 ? ".earlier" : ".later") : "select";
+        const focus = canContinue ? (offset < 0 ? ".earlier" : ".later") : ".picker-trigger";
         update(next => {
           [next[index], next[destination]] = [next[destination], next[index]];
         }, destination, focus);
@@ -2122,14 +2516,15 @@ class OnkyoReceiverCardEditor extends HTMLElement {
       const later = keyButton("arrow-down", "Weiter nach hinten", () => move(1));
       later.className = "later";
       later.disabled = index === buttons.length - 1;
-      const remove = keyButton("close", "Entfernen", () => update(next => next.splice(index, 1), index, "select"));
+      const remove = keyButton("close", "Entfernen", () => update(next => next.splice(index, 1), index, ".picker-trigger"));
       row.append(select, earlier, later, remove);
       panel.append(row);
     });
     const addRow = document.createElement("div");
     addRow.className = "add";
-    const select = choose(`Neue Taste – ${zone}`);
-    const add = keyButton("plus", "Taste hinzufügen", () => update(next => next.push(select.value), buttons.length + 1, "select"), true);
+    const select = this._picker(`Neue Taste – ${zone}`, options);
+    const add = keyButton("plus", "Taste hinzufügen", () =>
+      update(next => next.push(select.dataset.value), buttons.length + 1, ".picker-trigger"), true);
     addRow.append(select, add);
     panel.append(addRow);
   }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1
+
+- Choose which remote buttons repeat when held and set the interval from 0.2 to 3 seconds (default: 0.5 seconds).
+- Add optional entity groups above or below the player or remote. Display them as native rows, tiles, or status chips, with per-entity display names and optional visibility based on the receiver state. Tiles can pair a control with a secondary reading, such as a subwoofer switch and its power sensor.
+- Configure section dividers, the remote heading, and the Material You player's history, settings, and menu buttons independently.
+- Use Home Assistant dropdowns for button and input-icon selection in the visual editor. Match the card background to the active Home Assistant theme.
+
 ## 0.6.0 — since 0.5.10
 
 ### Dashboard card and inputs
