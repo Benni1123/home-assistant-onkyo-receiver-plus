@@ -1848,11 +1848,9 @@ class OnkyoReceiverCard extends HTMLElement {
     for (const button of this._keys.querySelectorAll("button")) {
       const { command } = button.dataset;
       const soundMode = command === "sound_mode";
-      let label = KEYS[command.replace(/^zone2:/, "")][0];
+      const label = KEYS[command.replace(/^zone2:/, "")][0];
       let reason = "";
       if (soundMode) {
-        const current = playerActive && playerState.attributes?.sound_mode;
-        if (typeof current === "string" && current.trim()) label = current;
         if (!entity) reason = "Wähle im Karteneditor einen Media Player für den Tonmodus.";
         else if (!playerActive) reason = "Tonmodus bei ausgeschaltetem oder nicht verfügbarem Player nicht wählbar.";
         else if (!modes.length) reason = "Der Media Player bietet keine wählbaren Tonmodi an.";
@@ -1863,10 +1861,7 @@ class OnkyoReceiverCard extends HTMLElement {
           ? "Diese Taste ist in Zone 2 nicht verfügbar."
           : "Die Onkyo-Fernbedienung bietet diesen Befehl nicht an.";
       }
-      const text = button.querySelector("span");
-      if (text.textContent !== label) text.textContent = label;
-      const name = soundMode && label !== KEYS.sound_mode[0] ? `Tonmodus: ${label}` : label;
-      const description = reason ? `${name} – ${reason}` : name;
+      const description = reason ? `${label} – ${reason}` : label;
       button.title = description;
       button.setAttribute("aria-label", description);
       button.setAttribute("aria-disabled", String(Boolean(reason)));

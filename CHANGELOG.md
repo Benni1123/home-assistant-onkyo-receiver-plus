@@ -6,7 +6,7 @@
 
 - Add the **Onkyo Receiver Plus** card to Home Assistant's card picker. It ships with the integration and offers a standard HA player or a built-in Material You player, with combined, player-only, and remote-only layouts.
 - Configure Main and Zone 2 buttons, their order, spacers, columns, and touch target size in the visual editor. The player can show or hide the room and device names independently. Input icons have automatic defaults and optional per-input overrides.
-- Add compact, theme-aware controls, press feedback, directional hold-to-repeat, a listening-mode picker with the current mode, and explanations for unavailable commands. In the combined layout, the extra controls are hidden while the player is off.
+- Add compact, theme-aware controls, press feedback, directional hold-to-repeat, and explanations for unavailable commands. The **Tonmodus** button stays compact and shows the full current listening-mode name in the picker. In the combined layout, the extra controls are hidden while the player is off.
 - Add drag-and-drop input ordering in the integration options. Automatic order uses the receiver's HDMI assignments (HDMI 1, HDMI 2, and so on), followed by the other inputs. Custom order is shared by Home Assistant and the Onkyo card and stays intact when inputs are renamed.
 
 ### NET services, TuneIn, and playback history
