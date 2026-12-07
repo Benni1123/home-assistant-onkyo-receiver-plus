@@ -145,7 +145,9 @@ Sichtbare Bereiche sind durch eine Linie getrennt. Im Karteneditor kannst du die
 
 Die drei Schaltflächen oben im Material-You-Player lassen sich im Editor einzeln ausblenden: Verlauf (`show_history_button`), Einstellungen (`show_settings_button`) und Menü (`show_menu_button`).
 
-Unter **Anzeigenamen anpassen** kannst du jede Zusatz-Entität für diese Karte umbenennen. Bei einem leeren Feld wird der Name aus Home Assistant verwendet.
+Unter **Anzeigenamen und Zahleneingabe anpassen** kannst du jede Zusatz-Entität für diese Karte umbenennen. Bei einem leeren Feld wird der Name aus Home Assistant verwendet. Zahlen-Kacheln bieten einen Schieberegler oder Minus/Plus (`numeric_style: buttons`).
+
+Die Ein-/Aus-Taste des Material-You-Players bleibt standardmäßig in der Aktionsleiste. Mit **Ein-/Aus-Taste oben rechts (rot)** (`power_in_header`) erscheint sie auch im Standby oben rechts.
 
 Unter **Zusätzliche Entitäten** kannst du Bereiche über oder unter dem Player oder der Fernbedienung hinzufügen. Jeder Bereich zeigt eine oder mehrere Entitäten als native Home-Assistant-Zeilen, Kacheln oder kleine Statusanzeigen an, auf Wunsch mit Überschrift und abhängig vom Receiverzustand. In YAML nutzt du `extra_groups` mit `position` (`above_player`, `below_player`, `above_remote` oder `below_remote`), `design` (`list`, `tiles` oder `chips`), `visibility` (`always`, `active` oder `on`) und `entities`. Entitäten können als ID oder als Objekt mit `entity`, `name` und `icon` angegeben werden. Kacheln unterstützen außerdem `detail_entity` für einen zusätzlichen Messwert, etwa die Leistungsaufnahme eines Schalters, und `full_width` für die volle Breite.
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.2
+
+- Optionally move the Material You power button to the top-right corner as a red button. It stays there in the compact standby view; the action-row placement remains the default.
+- Choose between a slider and compact minus/plus controls for numeric tiles in the visual editor. The compact layout shows the label, value, and controls on one line and uses the entity's configured step.
+
 ## 0.6.1
 
 - Choose which remote buttons repeat when held and set the interval from 0.2 to 3 seconds (default: 0.5 seconds).

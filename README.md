@@ -145,7 +145,9 @@ Visible sections are separated by a divider. Disable it with `show_section_divid
 
 The Material You player's header buttons can be shown or hidden individually in the editor: history (`show_history_button`), settings (`show_settings_button`), and the overflow menu (`show_menu_button`).
 
-Use **Anzeigenamen anpassen** in an additional entity group to give each entity a card-specific display name. Leave the field blank to use Home Assistant's name.
+Use **Anzeigenamen und Zahleneingabe anpassen** in an additional entity group to set card-specific display names. Leave a name blank to use Home Assistant's name. Numeric tiles offer a slider by default or minus/plus buttons (`numeric_style: buttons`).
+
+The Material You player's power button stays in the action row by default. Enable `power_in_header` to show a red power button in the top-right corner, also in standby.
 
 Under **Zusätzliche Entitäten** (Additional entities), add groups above or below the player or remote. Each group can display one or more entities as native Home Assistant rows, tiles, or small status chips, with optional title and receiver-dependent visibility. In YAML, use `extra_groups` with `position` (`above_player`, `below_player`, `above_remote`, or `below_remote`), `design` (`list`, `tiles`, or `chips`), `visibility` (`always`, `active`, or `on`), and `entities`. Entity entries can be IDs or objects with `entity`, `name`, and `icon`. Tiles also accept `detail_entity` for a secondary reading, such as a switch's power sensor, and `full_width` to span the group.
 
