@@ -17,7 +17,7 @@ from aioonkyo.instruction import RawInstruction
 
 from homeassistant.components.media_player import BrowseMedia, MediaClass
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, InputSource
@@ -56,6 +56,7 @@ class DabRadio:
         )
         self._lock = asyncio.Lock()
         self.services: list[str] | None = None
+        self.favorites: list[dict[str, str]] = []
         self.enumerating = False
         self.scan_task = None
         self.scan_status = "idle"
@@ -96,10 +97,50 @@ class DabRadio:
 
     async def async_load(self) -> None:
         """Load the cached service list."""
-        if (data := await self._store.async_load()) and isinstance(
-            data.get("services"), list
-        ):
+        data = await self._store.async_load() or {}
+        if isinstance(data.get("services"), list):
             self.services = [str(name) for name in data["services"] if name]
+        if isinstance(data.get("favorites"), list):
+            self.favorites = [
+                favorite for favorite in data["favorites"]
+                if isinstance(favorite, dict)
+                and isinstance(favorite.get("name"), str)
+                and isinstance(favorite.get("station"), str)
+            ]
+
+    async def async_save_favorite(self, name: str, station: str) -> None:
+        """Save a user label for a known DAB service in Home Assistant."""
+        name = name.strip()
+        if not name or len(name) > 64:
+            raise ServiceValidationError("Station name must be 1 to 64 characters.")
+        async with self._lock:
+            if station not in (self.services or []) and (
+                await self._current_source() != DAB or await self._current_name() != station
+            ):
+                raise ServiceValidationError("This DAB station is not available.")
+            favorites = [item for item in self.favorites if item["name"].casefold() != name.casefold()]
+            favorites.append({"name": name, "station": station})
+            await self._store.async_save({"services": self.services, "favorites": favorites})
+            self.favorites = favorites
+
+    async def async_info(self) -> dict:
+        """Return the cache, favorites and the live DAB station when active."""
+        result = {
+            "stations": self.services or [], "favorites": self.favorites,
+            "scan_status": self.scan_status, "station": None,
+        }
+        try:
+            if not self.enumerating and await self._current_source() == DAB:
+                result["station"] = await self._current_name()
+        except HomeAssistantError as err:
+            result["receiver_error"] = str(err)
+        return result
+
+    async def async_next_station(self, up: bool) -> str:
+        """Select the previous or next service in the receiver's DAB list."""
+        async with self._lock:
+            await self._ensure_dab()
+            return await self._step(b"UP" if up else b"DOWN")
 
     async def _request(
         self, message, matches, timeout: float = STEP_TIMEOUT
@@ -243,7 +284,7 @@ class DabRadio:
                 raise HomeAssistantError("DAB enumeration did not finish; previous list kept.")
             if collected:
                 self.services = collected
-                await self._store.async_save({"services": collected})
+                await self._store.async_save({"services": collected, "favorites": self.favorites})
             return self.services or []
 
     async def _ensure_dab(self) -> None:
@@ -401,6 +442,10 @@ class DabRadio:
         if value.startswith("station:"):
             name = unquote(value.removeprefix("station:"))
             index = next((i for i, item in enumerate(self.services or []) if item == name), -1)
+            if index < 0:
+                async with self._lock:
+                    if await self._current_source() == DAB and await self._current_name() == name:
+                        return
         else:
             try:
                 index = int(value)

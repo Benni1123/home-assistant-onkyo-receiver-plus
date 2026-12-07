@@ -14,6 +14,7 @@ from homeassistant.components.media_player import (
 
 from custom_components.onkyo_receiver_plus.const import InputSource
 from custom_components.onkyo_receiver_plus.media_player import OnkyoMediaPlayer
+from custom_components.onkyo_receiver_plus.sensor import LastPlayedTrack
 
 
 class MediaPlayerTest(unittest.IsolatedAsyncioTestCase):
@@ -25,6 +26,7 @@ class MediaPlayerTest(unittest.IsolatedAsyncioTestCase):
             write=AsyncMock(),
             callbacks=SimpleNamespace(update=[], disconnect=[]),
             entry=SimpleNamespace(
+                entry_id="test_entry",
                 async_create_background_task=lambda _hass, work, _name: asyncio.create_task(
                     work
                 )
@@ -45,6 +47,9 @@ class MediaPlayerTest(unittest.IsolatedAsyncioTestCase):
         self.entity._device_volume = 37
         self.entity._attr_volume_level = 37 / 40
         self.entity.async_write_ha_state = Mock()
+        dispatcher = patch("custom_components.onkyo_receiver_plus.media_player.async_dispatcher_send")
+        self.dispatch = dispatcher.start()
+        self.addCleanup(dispatcher.stop)
 
     def confirm(self, instruction):
         self.entity._device_volume = instruction.param
@@ -344,6 +349,69 @@ class MediaPlayerTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.entity.media_image_url, "http://rx.test/album_art.cgi")
             self.entity.update_net_media(b"NJA", b"LINK")
             self.assertEqual(self.entity.media_image_url, "http://rx.test/album_art.cgi")
+
+    async def test_net_service_is_reported_separately_and_clears_old_artwork(self):
+        self.entity._current_source = InputSource("2B")
+        self.entity.update_net_media(b"NLT", b"0E22000000000001000E00")
+        self.entity.update_net_media(b"NTI", b"89.0 RTL Abriss")
+        self.assertEqual(self.entity.extra_state_attributes, {"net_service": "TuneIn"})
+        self.assertEqual(self.entity.media_title, "89.0 RTL Abriss")
+        self.assertIsNotNone(self.entity.media_image_url)
+
+        self.entity.update_net_media(b"NLT", b"0A22000000000001000E00")
+        self.assertEqual(self.entity.extra_state_attributes, {"net_service": "Spotify"})
+        self.assertIsNone(self.entity.media_image_url)
+
+        self.entity.update_net_media(b"NLT", b"F322000000000001000E00")
+        self.assertIsNone(self.entity.extra_state_attributes)
+        self.entity.update_net_media(b"NDN", b"Casting YouTube Music")
+        self.assertEqual(self.entity.extra_state_attributes, {"net_service": "YouTube Music"})
+
+    async def test_last_track_keeps_title_on_source_change_and_never_reuses_old_artist(self):
+        entry = self.manager.entry
+        entry.runtime_data = SimpleNamespace(manager=self.manager)
+        sensor = LastPlayedTrack(entry)
+        sensor.hass = self.entity.hass
+        sensor.async_write_ha_state = Mock()
+        self.dispatch.side_effect = lambda _hass, _signal, code, text: sensor._receive(code, text)
+        self.entity._current_source = InputSource("2B")
+        with patch("custom_components.onkyo_receiver_plus.sensor.async_call_later") as later:
+            self.entity.update_net_media(b"NTI", b"First Song")
+            self.entity.update_net_media(b"NAT", b"First Artist")
+            later.call_args.args[2](None)
+            self.assertEqual(sensor.native_value, "First Song — First Artist")
+
+            self.entity.update_net_media(b"NTI", b"Second Song")
+            later.call_args.args[2](None)
+            self.assertEqual(sensor.native_value, "Second Song")
+            self.assertEqual(sensor.extra_state_attributes, {"title": "Second Song"})
+
+            self.entity._clear_net_media()
+            self.assertEqual(sensor.native_value, "Second Song")
+
+            self.entity.update_net_media(b"NLT", b"0E22000000000001000E00")
+            for label in (b"89.0 RTL Abriss (Techno)", b"89.0 RTL Abriss"):
+                self.entity.update_net_media(b"NTI", label)
+                later.call_args.args[2](None)
+                self.assertEqual(sensor.native_value, "Second Song")
+            self.entity.update_net_media(b"NTI", b"DJ Antoine & Jerome - Hardcore Life")
+            later.call_args.args[2](None)
+            self.assertEqual(sensor.native_value, "DJ Antoine & Jerome - Hardcore Life (TuneIn)")
+
+            self.entity._set_track_station("89.0 RTL")
+            self.entity.update_net_media(b"NTI", b"89.0 RTL Livestream")
+            later.call_args.args[2](None)
+            self.assertEqual(sensor.native_value, "DJ Antoine & Jerome - Hardcore Life (TuneIn)")
+            self.entity.update_net_media(b"NTI", b"Third Song")
+            later.call_args.args[2](None)
+            self.assertEqual(sensor.native_value, "Third Song (89.0 RTL)")
+            self.assertEqual(sensor.extra_state_attributes["source"], "89.0 RTL")
+
+            self.entity.update_net_media(b"NLT", b"F322000000000001000E00")
+            self.entity.update_net_media(b"NDN", b"Casting YouTube Music")
+            self.entity.update_net_media(b"NTI", b"Fourth Song")
+            later.call_args.args[2](None)
+            self.assertEqual(sensor.native_value, "Fourth Song · YouTube Music (Cast)")
 
     async def test_leaving_net_clears_media_metadata(self):
         self.entity._attr_media_title = "Song"

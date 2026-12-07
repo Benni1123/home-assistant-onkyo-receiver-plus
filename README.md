@@ -43,9 +43,13 @@ Open the integration's **Configure / Options** dialog to choose inputs and liste
 
 The input selector refreshes names and HDMI assignments when options are opened. For example, renaming GAME to Console on the AVR should show **HDMI 2 / Console** after closing and reopening options, without reloading the integration. Automatic import supplies defaults for newly added inputs; deliberately configured HA aliases are preserved. The following name-editing step also allows custom input and listening-mode labels. These HA labels do not rename the AVR.
 
+In the final **Input order** step, drag the selected inputs into the order you want in Home Assistant and the Onkyo card. The automatic order puts numbered HDMI inputs first in ascending order. Use **Restore automatic order** to return to it.
+
 Options changes and ordinary integration reloads do not require an HA restart. **After installing/updating integration files, restart HA to load the changed Python code.**
 
 ## Titles and cover artwork
+
+The **Last played track** sensor records the title, artist and source available on NET. The source can be the selected TuneIn station or a Cast service such as YouTube Music. It keeps the last entry when you leave NET. The card's history dialog links directly to the sensor's History when Recorder includes it.
 
 For NET sources, title, artist and album are shown when the receiver supplies them. The entity reports the media type `music` for NET audio so HA's media dialog displays the artist under the title. Artwork comes from the AVR's `http://<AVR-IP>/album_art.cgi` endpoint through HA's media-image proxy; the integration handles the receiver's embedded CGI header text and refreshes the image on metadata changes.
 
@@ -70,6 +74,10 @@ This background read switches to DAB if needed and cycles through the existing s
 **This is not an over-the-air scan button.** No direct DAB antenna-scan command has been verified over eISCP or Web Setup. The AVR also has no verified direct network command to retrieve the complete DAB service list, which is why enumeration is used. Direct preset selection is the faster alternative for favorites.
 
 ### Maintain the FM station book
+
+In the Onkyo card's Material You player, the radio button on the **FM** input opens the FM dialog. Save named frequencies in Home Assistant and play them directly. The receiver's FM presets are listed separately for recall. Enter a frequency directly or use the directional buttons: the receiver searches in **TunMode: Auto** and steps in **TunMode: Manual**. Change the mode with **MODE** on the receiver's remote.
+
+On **DAB**, the radio button opens the DAB dialog, with previous/next station, search of the receiver's cached list and named Home Assistant favorites. **AVR-Senderliste neu einlesen** refreshes that list from services the receiver has already found. A new DAB antenna scan is started in the receiver's setup menu. Both dialogs display the shared AVR preset table with `(FM)` or `(DAB)` when known. All reported slots are available when saving the current station; replacing an occupied slot needs confirmation. Custom names are stored with Home Assistant favorites.
 
 For **FM Radio (own list)**, use the device-page **FM station name** and **FM station frequency** fields, then **Save FM station**. Select a saved station under **Edit FM station** to load its fields; save again to update its frequency, or press **Delete FM station**. Stations are stored persistently in HA; the AVR's hardware presets are not modified. The `save_fm_station` / `delete_fm_station` actions remain available for automations. Playing a station from the media browser selects FM and tunes the frequency.
 
@@ -129,15 +137,25 @@ Playback keys: `play`, `pause`, `play_pause`, `stop`, `next_track`, `previous_tr
 
 The [example dashboard card](examples/remote-card.yaml) recreates the TX-NR6050 web remote with standard Home Assistant buttons. `standby` toggles power, `info` cycles the receiver display, `source_previous`/`source_next` step through the inputs, and `movie_tv`/`music`/`game` cycle the corresponding Onkyo listening modes. The separate Zone 2 section uses `zone2:` commands for power, mute, input and volume when the receiver supports that zone. OSD and listening-mode controls stay on Main. Volume keys in both zones respect the integration's volume limit. Change the target at the `&receiver_remote` YAML anchor to reuse the card for another receiver.
 
+With the integration installed, open **Add card → Onkyo Receiver Plus**. If the card picker was already open when you installed the integration, refresh the dashboard. No separate Lovelace resource is needed. In the card editor you can choose, reorder and space out the keys for each zone. The optional **Tonmodus** key displays the receiver's current sound mode and opens the list of modes enabled in the integration options. Tap a greyed-out key to see why it is unavailable. Set **Tastengröße** to Auto, Compact, Medium or Large (`button_size: auto`, `compact`, `medium` or `large`). Auto uses 48 px on touch devices and 39 px with a mouse; Large uses 56 px and wider gaps.
+
+Hold a direction button (up, down, left or right) on the card to repeat that remote command until you release it.
+
+Choose between Home Assistant's standard Media Control card and the built-in **Material You** player. In Material You, the room and device names are shown by default and can be turned off separately (`show_room_name: false` and `show_device_name: false`). The source line shows the reported service, for example **NET · TuneIn**. Select **TuneIn** from the **Services** menu, then use the radio button to search and save up to 12 favorites per Home Assistant user and receiver. When **FM** or **DAB+** is active, the radio button opens the corresponding station browser. The card editor controls which service shortcuts are shown. AirPlay and Google Cast show how to start a stream from a compatible app. The history icon shows the last five recorded titles with timestamps when the last-played sensor is recorded. Artwork keeps its original proportions in a fixed-height area. The player retries if the receiver's image is not ready yet and only reserves space during loading if the same input and service already showed a cover. Buttons give a brief visual response when pressed, with a fade instead of a ripple if reduced motion is enabled.
+
+Use **Kartenmodus** to show both sections, only the player (`show_remote: false`), or only the remote (`show_player: false`). In combined mode the remote hides when the main player is off. The standalone remote stays visible in standby and only needs the remote entity; add the media player entity if you want to use the sound mode key. The editor keeps saved button layouts when switching modes.
+
 The receiver's device page also has **Open AVR setup** and **Open AVR quick menu** buttons. Full Setup opens the receiver's general settings; Quick Menu opens its playback-related shortcut menu. These appear on the AVR's on-screen display (use the TV connected to its HDMI output), not as a full settings UI inside HA. The gear icon in HA's media-player dialog configures the HA entity, not the AVR. HA's default remote dialog does not automatically provide a directional keypad; use the example card for navigation.
+
+In Material You, the input menu assigns icons automatically. To override one, use **Eingangssymbole anpassen** in the card editor or set `source_icons` in YAML, using the exact input label as the key (for example `source_icons: {CD: "mdi:audio-input-rca"}`). Clear the override to restore the automatic icon.
 
 ## TuneIn internet radio
 
 Turn on the receiver and open **Browse media → TuneIn Radio** on its main-zone media player. Select a category such as **My Presets**, **Local Radio**, or **By Location**, then pick a station. Large lists have additional pages.
 
-Search filters the open category. From the TuneIn root it also searches **Local Radio** and **My Presets**; it is not a global TuneIn catalog search. Navigation uses the receiver’s own TuneIn menu: opening TuneIn switches to NET if necessary and may interrupt playback on another source. It does not change the volume or modify presets.
+Search checks the open category and can follow **More Stations**. From the TuneIn root it checks **Local Radio** and **My Presets**, then, if there is no exact match, searches the matching initial and popular stations in the country directory when the receiver offers them. Exact station names come first. The search follows a limited number of pages, so it does not cover the entire TuneIn catalog. Opening TuneIn switches to NET if necessary and may interrupt playback on another source. It does not change the volume or modify presets.
 
-TuneIn's **My Presets** are internet-radio favorites, separate from the AVR's hardware FM/AM/DAB presets. Station selection verifies the original list item before playing it; a changed list can require reopening the folder. USB/DLNA browsing is not implemented just because remote playback keys are available for those inputs.
+TuneIn's **My Presets** are separate from the AVR's hardware FM/AM/DAB presets. In the card's TuneIn dialog, tap a station name to play it or the star to save it. Use **Search by region** to restrict searches to a country or city. If a favorite moved, the integration checks for an exact match; the card asks you to choose if several matches are found. USB/DLNA browsing is not implemented just because remote playback keys are available for those inputs.
 
 ## Automation actions
 

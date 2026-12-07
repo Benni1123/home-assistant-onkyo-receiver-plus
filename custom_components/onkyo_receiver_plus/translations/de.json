@@ -44,7 +44,8 @@
     "error": {
       "empty_input_source_list": "Wähle mindestens einen Eingang",
       "empty_listening_mode_list": "Wähle mindestens einen Hörmodus",
-      "invalid_input_source_names": "Eingangsnamen dürfen weder leer noch doppelt sein."
+      "invalid_input_source_names": "Eingangsnamen dürfen weder leer noch doppelt sein.",
+      "invalid_input_order": "Jeder ausgewählte Eingang muss genau einmal in der Liste stehen."
     },
     "step": {
       "init": {
@@ -60,11 +61,22 @@
         "data_description": {
           "auto_input_names": "Bei Verbindungsaufbau die Namen für ausgewählte Eingänge mit Standardnamen übernehmen. Manuelle Namen haben Vorrang.",
           "show_hdmi_ports": "Zeigt z. B. „HDMI 1 / Google TV“ an, wenn der Receiver eine HDMI-Zuordnung meldet.",
-          "input_sources": "Die Namen und HDMI-Buchsennummern stammen vom Receiver.",
+          "input_sources": "Wähle die sichtbaren Eingänge aus. Ihre Reihenfolge kannst du im letzten Schritt ändern.",
           "listening_modes": "Die Hörmodi, die in Home Assistant auswählbar sind.",
           "max_volume": "Receiver-Lautstärke, die 100 % in Home Assistant entspricht.",
           "volume_mode": "Zielpegel sofort setzen oder schrittweise anfahren.",
           "volume_step_delay": "Mindestabstand zwischen Lautstärkebefehlen im Modus Schrittweise."
+        }
+      },
+      "input_order": {
+        "title": "Eingangsreihenfolge",
+        "description": "Ziehe die Eingänge in die Reihenfolge, die Home Assistant und die Onkyo-Karte anzeigen sollen.",
+        "data": {
+          "input_order": "Eingänge sortieren",
+          "reset_input_order": "Automatische Reihenfolge wiederherstellen"
+        },
+        "data_description": {
+          "reset_input_order": "Stellt nummerierte HDMI-Eingänge aufsteigend vor die übrigen Eingänge."
         }
       },
       "names": {
@@ -157,6 +169,7 @@
     },
     "sensor": {
       "dab_scan_status": {"name": "DAB-Senderliste Status"},
+      "last_played_track": {"name": "Zuletzt gespielter Titel"},
       "audio_signal": {"name": "Audiosignal"},
       "audio_input_channels": {"name": "Audio-Eingangskanäle"},
       "audio_output_channels": {"name": "Audio-Ausgangskanäle"},

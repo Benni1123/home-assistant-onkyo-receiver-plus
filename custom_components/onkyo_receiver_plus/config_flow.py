@@ -22,6 +22,8 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    ObjectSelector,
+    ObjectSelectorConfig,
     Selector,
     SelectSelector,
     SelectSelectorConfig,
@@ -34,6 +36,7 @@ from . import OnkyoConfigEntry
 from .const import (
     DOMAIN,
     OPTION_AUTO_INPUT_NAMES,
+    OPTION_INPUT_ORDER,
     OPTION_INPUT_SOURCES,
     OPTION_LISTENING_MODES,
     OPTION_MAX_VOLUME,
@@ -51,7 +54,7 @@ from .const import (
     ListeningMode,
 )
 from .receiver import async_discover, async_interview, async_read_input_catalog
-from .source_names import add_hdmi_prefixes, apply_input_names
+from .source_names import add_hdmi_prefixes, apply_input_names, ordered_input_sources
 from .util import get_meaning
 
 _LOGGER = logging.getLogger(__name__)
@@ -105,7 +108,7 @@ def receiver_input_selector(
         SelectSelectorConfig(
             options=[
                 {"value": get_meaning(source), "label": labels[source]}
-                for source in sorted(keys, key=lambda source: ports.get(source, 999))
+                for source in ordered_input_sources(labels, ports)
             ],
             multiple=True,
             mode=SelectSelectorMode.DROPDOWN,
@@ -445,6 +448,10 @@ class OnkyoOptionsFlowHandler(OptionsFlowWithReload):
                 if runtime is not None else ({}, {})
             )
         names, ports = self._input_catalog
+        configured = {
+            InputSource(code): name
+            for code, name in entry_options[OPTION_INPUT_SOURCES].items()
+        }
 
         if user_input is not None:
             input_source_meanings: list[str] = user_input[OPTION_INPUT_SOURCES]
@@ -500,8 +507,10 @@ class OnkyoOptionsFlowHandler(OptionsFlowWithReload):
                     OPTION_VOLUME_STEP_DELAY, VOLUME_STEP_DELAY_DEFAULT
                 ),
                 OPTION_INPUT_SOURCES: [
-                    get_meaning(InputSource(input_source))
-                    for input_source in entry_options[OPTION_INPUT_SOURCES]
+                    get_meaning(source)
+                    for source in ordered_input_sources(
+                        configured, ports, entry_options.get(OPTION_INPUT_ORDER)
+                    )
                 ],
                 OPTION_LISTENING_MODES: [
                     get_meaning(ListeningMode(listening_mode))
@@ -509,10 +518,6 @@ class OnkyoOptionsFlowHandler(OptionsFlowWithReload):
                 ],
             }
 
-        configured = {
-            InputSource(code): name
-            for code, name in entry_options[OPTION_INPUT_SOURCES].items()
-        }
         schema = OPTIONS_STEP_INIT_SCHEMA.extend(
             {probatio.Required(OPTION_INPUT_SOURCES): receiver_input_selector(names, ports, configured)}
         )
@@ -556,13 +561,9 @@ class OnkyoOptionsFlowHandler(OptionsFlowWithReload):
                 ListeningMode(code): name for code, name in listening_modes_store.items()
             }
             if not errors:
-                return self.async_create_entry(
-                    data={
-                        **self._data,
-                        OPTION_INPUT_SOURCES: input_sources_store,
-                        OPTION_LISTENING_MODES: listening_modes_store,
-                    }
-                )
+                self._data[OPTION_INPUT_SOURCES] = input_sources_store
+                self._data[OPTION_LISTENING_MODES] = listening_modes_store
+                return await self.async_step_input_order()
 
         input_sources_schema_dict: dict[Any, Selector] = {}
         for input_source, input_source_name in self._input_sources.items():
@@ -589,6 +590,63 @@ class OnkyoOptionsFlowHandler(OptionsFlowWithReload):
                     probatio.Required(OPTION_LISTENING_MODES): section(
                         probatio.Schema(listening_modes_schema_dict)
                     ),
+                }
+            ),
+        )
+
+    async def async_step_input_order(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Arrange the enabled inputs by their stable receiver IDs."""
+        _, ports = self._input_catalog or ({}, {})
+        automatic = ordered_input_sources(self._input_sources, ports)
+        default_order = [source.value for source in automatic]
+        errors = {}
+        if user_input is not None:
+            order = [row["source"] for row in user_input[OPTION_INPUT_ORDER]]
+            if user_input["reset_input_order"]:
+                order = default_order
+            if len(order) == len(default_order) and set(order) == set(default_order):
+                return self.async_create_entry(
+                    data={
+                        **self._data,
+                        **({OPTION_INPUT_ORDER: order} if order != default_order else {}),
+                    }
+                )
+            errors[OPTION_INPUT_ORDER] = "invalid_input_order"
+
+        labels = add_hdmi_prefixes(self._input_sources, ports)
+        order = ordered_input_sources(
+            self._input_sources, ports, self.config_entry.options.get(OPTION_INPUT_ORDER)
+        )
+        return self.async_show_form(
+            step_id="input_order",
+            errors=errors,
+            data_schema=probatio.Schema(
+                {
+                    probatio.Required(
+                        OPTION_INPUT_ORDER,
+                        default=[{"source": source.value} for source in order],
+                    ): ObjectSelector(
+                        ObjectSelectorConfig(
+                            multiple=True,
+                            label_field="source",
+                            fields={
+                                "source": {
+                                    "required": True,
+                                    "selector": SelectSelector(
+                                        SelectSelectorConfig(
+                                            options=[
+                                                {"value": source.value, "label": labels[source]}
+                                                for source in automatic
+                                            ]
+                                        )
+                                    ),
+                                }
+                            },
+                        )
+                    ),
+                    probatio.Required("reset_input_order", default=False): BooleanSelector(),
                 }
             ),
         )

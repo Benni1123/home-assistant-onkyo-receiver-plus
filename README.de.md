@@ -43,9 +43,13 @@ Unter **Konfigurieren / Optionen** wählst du Eingänge und Hörmodi, Lautstärk
 
 Beim Öffnen der Optionen werden Eingangsnamen und HDMI-Zuordnungen neu abgefragt. Wurde beispielsweise GAME am AVR in Konsole umbenannt, sollte nach Schließen und erneutem Öffnen **HDMI 2 / Konsole** erscheinen – ohne Neuladen der Integration. Die automatische Übernahme liefert auch Standardnamen für neu hinzugefügte Eingänge; bewusst gesetzte eigene HA-Namen bleiben erhalten. Im folgenden Namensschritt können Eingänge und Hörmodi eigene Bezeichnungen erhalten. Diese HA-Namen benennen den AVR nicht um.
 
+Im letzten Schritt **Eingangsreihenfolge** lassen sich die ausgewählten Eingänge per Ziehen sortieren. Die Reihenfolge gilt für Home Assistant und die Onkyo-Karte. Ohne eigene Sortierung stehen HDMI-Eingänge nach Buchsennummer vor den übrigen Eingängen; mit **Automatische Reihenfolge wiederherstellen** kannst du jederzeit dorthin zurück.
+
 Optionsänderungen und gewöhnliches Neuladen benötigen keinen HA-Neustart. **Nach Installation/Aktualisierung der Integrationsdateien HA neu starten, damit der geänderte Python-Code geladen wird.**
 
 ## Titel und Cover
+
+Der Sensor **Zuletzt gespielter Titel** übernimmt bei NET Titel, Interpret und verfügbare Quelle, etwa den ausgewählten TuneIn-Sender oder YouTube Music (Cast). Beim Umschalten bleibt der letzte Eintrag erhalten. Der Dialog **Zuletzt gehört** verlinkt direkt auf den Verlauf des Sensors, sofern der Recorder ihn erfasst.
 
 Bei NET-Quellen erscheinen Titel, Interpret und Album, soweit der Receiver sie meldet. Die Entität meldet für NET-Audio den Medientyp `music`, damit HAs Mediendialog den Interpret unter dem Titel anzeigt. Cover werden von `http://<AVR-IP>/album_art.cgi` über HAs Medienbild-Proxy abgerufen. Die Integration entfernt zusätzliche CGI-Header im Bildinhalt und aktualisiert das Bild bei geänderten Metadaten.
 
@@ -70,6 +74,10 @@ Beim Einlesen schaltet die Integration bei Bedarf auf DAB und durchläuft die vo
 **Der Button startet keinen neuen Antennensuchlauf.** Ein direkter DAB-Suchlaufbefehl über eISCP oder Web Setup ist bisher nicht verifiziert. Auch ein direkter Abruf der vollständigen DAB-Senderliste ist nicht verifiziert – deshalb das Einlesen durch Durchsteppen. Für Favoriten ist die direkte Preset-Anwahl schneller.
 
 ### Eigene UKW-Senderliste verwalten
+
+Im Material-You-Design der Onkyo-Karte öffnet die Radiotaste auf Quelle **FM** den UKW-Dialog. Dort lassen sich eigene Sender mit Namen und Frequenz speichern und direkt abspielen. Die UKW-Speicherplätze des AVRs werden getrennt angezeigt und lassen sich abrufen. Eine Frequenz kann direkt eingegeben werden. Die Richtungstasten starten bei **TunMode: Auto** den AVR-Suchlauf, bei **TunMode: Manual** ändern sie die Frequenz schrittweise. Den Modus stellst du mit **MODE** auf der AVR-Fernbedienung ein.
+
+Auf **DAB** öffnet die Radiotaste den DAB-Dialog mit vorherigem/nächstem Sender, Textsuche in der eingelesenen Senderliste und benannten HA-Favoriten. **AVR-Senderliste neu einlesen** aktualisiert die Liste der bereits vom Gerät gefundenen Sender. Für einen neuen DAB-Antennensuchlauf dient das Setup-Menü des Receivers. Beide Dialoge zeigen dieselben AVR-Speicherplätze mit `(FM)` bzw. `(DAB)`, sofern der Typ bekannt ist. Beim Speichern stehen alle gemeldeten Plätze zur Auswahl; ein belegter Platz kann erst nach Bestätigung überschrieben werden. Eigene Namen werden zusammen mit den HA-Favoriten gespeichert.
 
 Für **FM Radio (own list)** auf der Geräteseite **UKW-Sendername** und **UKW-Speicherfrequenz** ausfüllen, dann **UKW-Sender speichern** drücken. Über **UKW-Sender bearbeiten** einen gespeicherten Sender in die Felder laden; erneut speichern ändert seine Frequenz, **UKW-Sender löschen** entfernt ihn. Die Liste wird dauerhaft in HA gespeichert; die Hardware-Presets des Receivers bleiben unverändert. Die Aktionen `save_fm_station` / `delete_fm_station` bleiben für Automationen verfügbar. Beim Abspielen im Medien-Browser schaltet der Receiver auf FM und stimmt die Frequenz ab.
 
@@ -129,15 +137,25 @@ Wiedergabetasten: `play`, `pause`, `play_pause`, `stop`, `next_track`, `previous
 
 Die [Beispielkarte](examples/remote-card.yaml) bildet die Web-Fernbedienung des TX-NR6050 mit eingebauten HA-Tasten nach. `standby` schaltet den Receiver ein oder aus, `info` wechselt die Displayanzeige, `source_previous`/`source_next` blättern durch die Eingänge und `movie_tv`/`music`/`game` wechseln die jeweiligen Onkyo-Hörmodi. Der separate Abschnitt für Zone 2 nutzt `zone2:`-Befehle für Ein/Aus, Stummschaltung, Eingang und Lautstärke, sofern der Receiver die Zone unterstützt. Bildschirmmenü und Hörmodi bleiben bei Main. Die Lautstärketasten beider Zonen berücksichtigen die Lautstärkegrenze der Integration. Ändere das Ziel am YAML-Anker `&receiver_remote`, um die Karte für einen anderen Receiver zu verwenden.
 
+Mit installierter Integration findest du die Karte unter **Karte hinzufügen → Onkyo Receiver Plus**. Falls das Dashboard bei der Installation schon geöffnet war, lade es neu. Eine separate Lovelace-Ressource ist nicht nötig. Im Karteneditor kannst du die Tasten je Zone auswählen, verschieben und Platzhalter einfügen. Die optionale Taste **Tonmodus** zeigt den aktuellen Hörmodus an und öffnet die Liste der in den Integrationsoptionen aktivierten Hörmodi. Tippst du auf eine ausgegraute Taste, erscheint der Grund. Unter **Tastengröße** stehen Automatisch, Kompakt, Mittel und Groß zur Wahl (`button_size: auto`, `compact`, `medium` oder `large`). Automatisch verwendet auf Touch-Geräten 48 px, mit der Maus 39 px; Groß verwendet 56 px und mehr Abstand.
+
+Halte eine Richtungstaste gedrückt, um den Befehl bis zum Loslassen zu wiederholen.
+
+Zur Wahl stehen die HA-Mediensteuerung und der eingebaute **Material You**-Player. In Material You werden Raum- und Gerätename standardmäßig angezeigt und lassen sich getrennt ausschalten (`show_room_name: false` und `show_device_name: false`). In der Quellenzeile steht der gemeldete Dienst, zum Beispiel **NET · TuneIn**. **TuneIn** steht im Menü **Dienste**. Sobald TuneIn aktiv ist, öffnet die Radiotaste die Sendersuche und bis zu zwölf Favoriten pro HA-Benutzer und Receiver. Bei aktivem **FM** oder **DAB+** führt dieselbe Taste zur jeweiligen Senderliste. Im Karteneditor lässt sich auswählen, welche Dienstkürzel erscheinen. AirPlay und Google Cast zeigen, wie man den Stream aus einer kompatiblen App startet. Das Verlaufssymbol zeigt die letzten fünf aufgezeichneten Titel mit Uhrzeit, wenn der Sensor für den zuletzt gespielten Titel im Recorder erfasst wird. Cover behalten ihre Proportionen bei gleichbleibender Höhe des Coverbereichs. Ist das Bild noch nicht bereit, lädt der Player es erneut. Ein Platzhalter wird nur gezeigt, wenn derselbe Eingang und Dienst bereits ein Cover geliefert haben. Tasten reagieren beim Drücken sichtbar; bei reduzierter Bewegung leuchten sie kurz auf, ohne Wellenanimation.
+
+Unter **Kartenmodus** kannst du beide Bereiche, nur den Player (`show_remote: false`) oder nur die Fernbedienung (`show_player: false`) anzeigen. Im kombinierten Modus blendet sich die Fernbedienung aus, wenn der Hauptplayer aus ist. Die eigenständige Fernbedienung bleibt im Standby sichtbar und braucht nur die Fernbedienungs-Entität. Für die Tonmodus-Taste kannst du zusätzlich den Media Player auswählen. Gespeicherte Tastenlayouts bleiben beim Wechsel erhalten.
+
 Auf der Geräteseite stehen zusätzlich **AVR-Setup öffnen** und **AVR-Quick-Menü öffnen** bereit. Setup öffnet die allgemeinen Receiver-Einstellungen, das Quick-Menü die Wiedergabe-Schnelleinstellungen. Die Menüs erscheinen im Bildschirmmenü des AVR (am Fernseher an dessen HDMI-Ausgang), nicht als vollständige Einstellungsoberfläche in HA. Das Zahnrad im HA-Medienplayer konfiguriert die HA-Entität, nicht den AVR. Der normale HA-Remote-Dialog stellt kein automatisches Steuerkreuz bereit; dafür die Beispielkarte verwenden.
+
+In Material You erhalten die Eingänge automatisch passende Symbole. Unter **Eingangssymbole anpassen** im Karteneditor oder per YAML lassen sich einzelne Symbole ändern. Der Schlüssel in `source_icons` ist der genaue Eingangsname, zum Beispiel `source_icons: {CD: "mdi:audio-input-rca"}`. Ein leeres Feld stellt das automatische Symbol wieder her.
 
 ## TuneIn-Internetradio
 
 Den Receiver einschalten und beim Medienplayer der Hauptzone **Medien durchsuchen → TuneIn Radio** öffnen. Eine Kategorie wie **My Presets**, **Local Radio** oder **By Location** wählen und dann den gewünschten Sender anklicken. Für große Listen gibt es weitere Seiten.
 
-Die Suche durchsucht den geöffneten Ordner. In der TuneIn-Übersicht sucht sie zusätzlich in **Local Radio** und **My Presets**, nicht im gesamten TuneIn-Katalog. Beim Öffnen von TuneIn schaltet die Integration bei Bedarf auf NET um; das kann andere Wiedergabe unterbrechen. Lautstärke und gespeicherte Sender bleiben unverändert.
+Die Suche prüft den geöffneten Ordner und kann **More Stations** folgen. In der TuneIn-Übersicht prüft sie **Local Radio** und **My Presets**. Ohne exakten Treffer sucht sie zusätzlich nach dem passenden Anfangsbuchstaben und unter den beliebtesten Sendern im Landesverzeichnis, sofern der Receiver diese Listen anbietet. Exakte Sendernamen stehen oben. Die Suche folgt einer begrenzten Zahl an Seiten und deckt daher nicht den gesamten TuneIn-Katalog ab. Beim Öffnen von TuneIn schaltet die Integration bei Bedarf auf NET um; das kann andere Wiedergabe unterbrechen. Lautstärke und gespeicherte Sender bleiben unverändert.
 
-TuneIns **My Presets** sind Internetradio-Favoriten und von den FM-/AM-/DAB-Speicherplätzen des AVR getrennt. Vor der Auswahl wird der ursprüngliche Listeneintrag geprüft; bei einer geänderten Liste den Ordner erneut öffnen. USB-/DLNA-Browsing ist nicht implementiert, auch wenn Fernbedienungs-Wiedergabetasten an solchen Quellen funktionieren können.
+TuneIns **My Presets** sind von den FM-/AM-/DAB-Speicherplätzen des AVR getrennt. Im TuneIn-Dialog der Karte startet ein Tipp auf den Sendernamen die Wiedergabe; der Stern speichert den Sender. Über **Nach Region suchen** lässt sich die Suche auf ein Land oder eine Stadt eingrenzen. Bei einem verschobenen Favoriten sucht die Integration nach dem exakten Sendernamen; bei mehreren Treffern bittet die Karte um Auswahl. USB-/DLNA-Browsing ist nicht implementiert, auch wenn Fernbedienungs-Wiedergabetasten an solchen Quellen funktionieren können.
 
 ## Aktionen für Automationen
 

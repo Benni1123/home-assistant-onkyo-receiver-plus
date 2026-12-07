@@ -48,6 +48,14 @@ KEYS = {
     "stop": (b"NTC", b"STOP"),
     "next_track": (b"NTC", b"TRUP"),
     "previous_track": (b"NTC", b"TRDN"),
+    "net_tunein": (b"NSV", b"0E0"),
+    "net_spotify": (b"NSV", b"0A0"),
+    "net_deezer": (b"NSV", b"120"),
+    "net_tidal": (b"NSV", b"1B0"),
+    "net_amazon_music": (b"NSV", b"1C0"),
+    "net_music_server": (b"NSV", b"000"),
+    "net_usb_front": (b"NSV", b"F00"),
+    "net_usb_rear": (b"NSV", b"F10"),
 }
 ALIASES = {"enter": "ok", "exit": "back", "menu": "setup", "quick": "quick_menu"}
 ZONE_2_KEYS = {

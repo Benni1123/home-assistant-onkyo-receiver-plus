@@ -131,6 +131,29 @@ class RemoteTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertFalse(self.remote.is_on)
 
+    async def test_net_service_keys_send_main_zone_service_selection(self):
+        services = {
+            "net_tunein": b"0E0",
+            "net_spotify": b"0A0",
+            "net_deezer": b"120",
+            "net_tidal": b"1B0",
+            "net_amazon_music": b"1C0",
+            "net_music_server": b"000",
+            "net_usb_front": b"F00",
+            "net_usb_rear": b"F10",
+        }
+        self.assertTrue(services.keys() <= set(self.remote.extra_state_attributes["commands"]))
+        for key in services:
+            await self.remote.async_send_command(key)
+        self.assertEqual(
+            [call.args[0] for call in self.manager.write.await_args_list],
+            [RawInstruction(b"NSV", parameter) for parameter in services.values()],
+        )
+        self.manager.write.reset_mock()
+        with self.assertRaises(ServiceValidationError):
+            await self.remote.async_send_command("zone2:net_tunein")
+        self.manager.write.assert_not_awaited()
+
     async def test_zone_2_volume_uses_zone_2_player(self):
         await self.remote._on_update(status.Power(Code.ZPW, b"01", status.Power.Param.ON))
         player = SimpleNamespace(enabled=True, async_volume_up=AsyncMock())

@@ -1,9 +1,7 @@
 """A Home Assistant maintained FM station book.
 
-The receiver only offers 40 shared tuner presets and does not expose them
-reliably over eISCP, so this module keeps an independent, persistent list of
-FM stations with user-chosen names. Playing an entry selects the FM input and
-tunes the stored frequency; the receiver's own presets are not modified.
+The independent station book keeps custom names and frequencies in Home
+Assistant. The receiver's shared tuner presets are read separately.
 """
 
 import asyncio
@@ -19,7 +17,9 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, InputSource
+from .dab import _clean_name
 from .receiver import ReceiverManager
+from .source_names import parse_presets
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -33,6 +33,7 @@ FREQUENCY_STEP = 0.05
 MAX_STATIONS = 60
 MAX_NAME_LENGTH = 64
 TUNE_CONFIRM_TIMEOUT = 5
+SCAN_CONFIRM_TIMEOUT = 60
 MAIN = Zone.MAIN
 
 
@@ -43,6 +44,41 @@ def normalize_frequency(frequency: float) -> float:
             f"FM frequency must be between {MIN_FREQUENCY} and {MAX_FREQUENCY} MHz."
         )
     return round(round(frequency / FREQUENCY_STEP) * FREQUENCY_STEP, 2)
+
+
+def _read_frequency(message) -> int | None:
+    if isinstance(message, status.Raw) and message.raw_code == b"TUN":
+        if message.parameter.isdigit():
+            frequency = int(message.parameter)
+            if MIN_FREQUENCY * 100 <= frequency <= MAX_FREQUENCY * 100:
+                return frequency
+    return None
+
+
+def _preset_frequency(preset: dict) -> float | None:
+    # NRI can represent frequency in kHz; TUN uses hundredths of MHz.
+    raw = preset.get("freq", 0)
+    if MIN_FREQUENCY * 1000 <= raw <= MAX_FREQUENCY * 1000:
+        return raw / 1000
+    if MIN_FREQUENCY * 100 <= raw <= MAX_FREQUENCY * 100:
+        return raw / 100
+    return None
+
+
+def _preset_band(preset: dict) -> str | None:
+    if preset["band"] == "2":
+        return "DAB"
+    if _preset_frequency(preset) is not None:
+        return "FM"
+    return None
+
+
+def _empty_preset(preset: dict) -> bool:
+    return preset["band"] == "0" and not preset["freq"] and not preset["name"]
+
+
+def _preset_identity(preset: dict) -> str:
+    return f"{preset['band']}:{preset['freq']}:{preset['name']}"
 
 
 class FmStations:
@@ -61,6 +97,7 @@ class FmStations:
         self.edit_frequency = 89.0
         self.listeners = []
         self._play_lock = asyncio.Lock()
+        self._save_lock = asyncio.Lock()
 
     def notify(self) -> None:
         """Refresh device controls after station-book changes."""
@@ -88,29 +125,32 @@ class FmStations:
                 f"Station name must be 1 to {MAX_NAME_LENGTH} characters."
             )
         freq = normalize_frequency(frequency)
-        for entry in self.stations:
-            if str(entry["name"]).casefold() == clean.casefold():
-                entry["freq"] = freq
-                break
-        else:
-            if len(self.stations) >= MAX_STATIONS:
-                raise ServiceValidationError(
-                    f"At most {MAX_STATIONS} FM stations are supported."
-                )
-            self.stations.append({"name": clean, "freq": freq})
-        await self._store.async_save({"stations": self.stations})
+        async with self._save_lock:
+            stations = self.stations.copy()
+            for index, entry in enumerate(stations):
+                if str(entry["name"]).casefold() == clean.casefold():
+                    stations[index] = {"name": entry["name"], "freq": freq}
+                    break
+            else:
+                if len(stations) >= MAX_STATIONS:
+                    raise ServiceValidationError(
+                        f"At most {MAX_STATIONS} FM stations are supported."
+                    )
+                stations.append({"name": clean, "freq": freq})
+            await self._store.async_save({"stations": stations})
+            self.stations = stations
         self.notify()
 
     async def async_delete_station(self, name: str) -> None:
         """Remove a station by name."""
         clean = name.strip().casefold()
-        for index, entry in enumerate(self.stations):
-            if str(entry["name"]).casefold() == clean:
-                self.stations.pop(index)
-                await self._store.async_save({"stations": self.stations})
-                self.notify()
-                return
-        raise ServiceValidationError(f"No FM station named {name!r} is saved.")
+        async with self._save_lock:
+            stations = [entry for entry in self.stations if str(entry["name"]).casefold() != clean]
+            if len(stations) == len(self.stations):
+                raise ServiceValidationError(f"No FM station named {name!r} is saved.")
+            await self._store.async_save({"stations": stations})
+            self.stations = stations
+        self.notify()
 
     async def _write(self, message, matches, timeout: float = 3):
         if not self._manager.connected:
@@ -134,6 +174,15 @@ class FmStations:
             except ValueError:
                 pass
 
+    async def _current_source(self):
+        reply = await self._write(
+            RawInstruction(b"SLI", b"QSTN"),
+            lambda message: (
+                isinstance(message, status.InputSource) and message.zone is MAIN
+            ),
+        )
+        return reply.param
+
     async def _ensure_fm(self) -> None:
         def source_matches(message) -> bool:
             return (
@@ -141,14 +190,7 @@ class FmStations:
                 and message.zone is MAIN and message.param == FM
             )
 
-        reply = await self._write(
-            RawInstruction(b"SLI", b"QSTN"),
-            lambda message: (
-                isinstance(message, status.InputSource) and message.zone is MAIN
-            ),
-        )
-        assert isinstance(reply, status.InputSource)
-        if reply.param != FM:
+        if await self._current_source() != FM:
             await self._write(command.InputSource(MAIN, FM), source_matches)
 
     async def async_play(self, index: int | str) -> None:
@@ -160,8 +202,11 @@ class FmStations:
             )
         if not 0 <= index < len(self.stations):
             raise HomeAssistantError("This FM station is not saved anymore.")
-        entry = self.stations[index]
-        target = float(entry["freq"])
+        await self.async_tune(float(self.stations[index]["freq"]))
+
+    async def async_tune(self, frequency: float) -> float:
+        """Tune a frequency directly and wait for confirmation."""
+        target = normalize_frequency(frequency)
         expected = round(target * 100)
         async with self._play_lock:
             await self._ensure_fm()
@@ -171,11 +216,10 @@ class FmStations:
 
             def tuned(message):
                 nonlocal last_frequency
-                if not isinstance(message, status.Raw) or message.raw_code != b"TUN":
+                received = _read_frequency(message)
+                if received is None:
                     return False
-                if not message.parameter.isdigit():
-                    return False
-                last_frequency = int(message.parameter)
+                last_frequency = received
                 return last_frequency == expected
 
             try:
@@ -192,6 +236,119 @@ class FmStations:
                 raise HomeAssistantError(
                     f"The receiver did not confirm FM {target:g} MHz.{detail}"
                 ) from err
+        return target
+
+    async def _frequency(self) -> int:
+        reply = await self._write(
+            RawInstruction(b"TUN", b"QSTN"),
+            lambda message: _read_frequency(message) is not None,
+        )
+        return int(reply.parameter)
+
+    async def async_search_direction(self, up: bool) -> float:
+        """Seek in Auto mode or step in Manual mode, as set on the receiver."""
+        async with self._play_lock:
+            await self._ensure_fm()
+            # During Auto seek FLD reports intermediate frequencies; TUN
+            # reports the result, which may be the starting station after a wrap.
+            reply = await self._write(
+                RawInstruction(b"TUN", b"UP" if up else b"DOWN"),
+                lambda message: _read_frequency(message) is not None,
+                timeout=SCAN_CONFIRM_TIMEOUT,
+            )
+            return int(reply.parameter) / 100
+
+    async def _read_presets(self) -> dict:
+        reply = await self._write(
+            RawInstruction(b"NRI", b"QSTN"),
+            lambda message: isinstance(message, status.Raw) and message.raw_code == b"NRI",
+            timeout=6,
+        )
+        presets = parse_presets(reply.parameter)
+        if not presets:
+            raise HomeAssistantError("The receiver did not report a preset table.")
+        self._manager.presets = presets
+        return presets
+
+    async def async_preset_list(self) -> dict:
+        """Return the shared AVR table, with free slots listed separately."""
+        presets = await self._read_presets()
+        return {
+            "presets": [
+                {"number": number, "name": preset["name"], "band": _preset_band(preset),
+                 "freq": _preset_frequency(preset) if _preset_band(preset) == "FM" else None,
+                 "identity": _preset_identity(preset)}
+                for number, preset in sorted(presets.items())
+                if not _empty_preset(preset)
+            ],
+            "free_presets": sorted(number for number, preset in presets.items() if _empty_preset(preset)),
+        }
+
+    async def async_info(self) -> dict:
+        """Read FM information without changing the receiver input."""
+        result = {"stations": self.stations, "frequency": None, "presets": None}
+        async with self._play_lock:
+            try:
+                if await self._current_source() == FM:
+                    result["frequency"] = await self._frequency() / 100
+                result.update(await self.async_preset_list())
+            except HomeAssistantError as err:
+                result["receiver_error"] = str(err)
+        return result
+
+    async def async_play_preset(self, number: int) -> float:
+        """Recall an actual FM preset without changing the preset table."""
+        async with self._play_lock:
+            preset = (await self._read_presets()).get(number)
+            if preset is None or _preset_band(preset) != "FM":
+                raise ServiceValidationError("This receiver FM preset is no longer saved.")
+            await self._ensure_fm()
+            await self._manager.write(command.TunerPreset(MAIN, number))
+            await self._write(
+                RawInstruction(b"PRS", b"QSTN"),
+                lambda message: isinstance(message, status.TunerPreset)
+                and message.zone is MAIN and message.param == number,
+            )
+            return await self._frequency() / 100
+
+    async def async_store_preset(
+        self, number: int, frequency: float | None = None, station: str | None = None,
+        replace: str | None = None,
+    ) -> None:
+        """Store the current station, checking the selected slot before writing."""
+        async with self._play_lock:
+            preset = (await self._read_presets()).get(number)
+            if preset is None or (
+                replace != (None if _empty_preset(preset) else _preset_identity(preset))
+            ):
+                raise ServiceValidationError("The receiver preset slot has changed. Refresh the list.")
+            if frequency is not None:
+                frequency = normalize_frequency(frequency)
+            if station is not None:
+                if await self._current_source() != InputSource.DAB:
+                    raise ServiceValidationError("Select DAB before saving a preset.")
+                reply = await self._write(
+                    RawInstruction(b"DSN", b"QSTN"),
+                    lambda message: isinstance(message, status.Raw) and message.raw_code == b"DSN",
+                )
+                if _clean_name(reply.parameter) != station:
+                    raise ServiceValidationError("The current DAB station has changed.")
+            elif (frequency is None or await self._current_source() != FM
+                  or await self._frequency() != round(frequency * 100)):
+                raise ServiceValidationError("Tune this FM frequency before saving it to the receiver.")
+
+            await self._manager.write(RawInstruction(b"PRM", f"{number:02X}".encode()))
+            for attempt in range(3):
+                saved = (await self._read_presets()).get(number)
+                if saved and (
+                    (_preset_band(saved) == "DAB" and saved["name"] == station)
+                    if station is not None
+                    else (_preset_band(saved) == "FM" and _preset_frequency(saved) == frequency)
+                ):
+                    return
+                if attempt < 2:
+                    await asyncio.sleep(0.35)
+            raise HomeAssistantError("The receiver did not confirm the stored preset. Refresh the list.")
 
     async def async_browse(self) -> BrowseMedia:
         """List the saved stations."""

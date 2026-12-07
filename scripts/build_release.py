@@ -14,8 +14,9 @@ HACS_ARCHIVE = f"{DOMAIN}.zip"
 MANUAL_ARCHIVE = f"{DOMAIN}-ha.zip"
 ASSETS = {
     "brand/icon.png", "brand/icon@2x.png", "brand/logo.png", "brand/logo@2x.png",
+    "www/onkyo-receiver-card.js",
 }
-ALLOWED_SUFFIXES = {".py", ".json", ".yaml", ".yml", ".png"}
+ALLOWED_SUFFIXES = {".py", ".json", ".yaml", ".yml", ".png", ".js"}
 
 
 def build(output: Path, tag: str | None = None) -> list[Path]:

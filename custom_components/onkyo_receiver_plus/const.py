@@ -26,6 +26,7 @@ OPTION_VOLUME_STEP_DELAY = "volume_step_delay"
 VOLUME_STEP_DELAY_DEFAULT = 0.35
 
 OPTION_INPUT_SOURCES = "input_sources"
+OPTION_INPUT_ORDER = "input_order"
 OPTION_AUTO_INPUT_NAMES = "auto_input_names"
 OPTION_SHOW_HDMI_PORTS = "show_hdmi_ports"
 OPTION_LISTENING_MODES = "listening_modes"

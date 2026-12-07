@@ -71,6 +71,7 @@
     "error": {
       "empty_input_source_list": "Input source list cannot be empty",
       "invalid_input_source_names": "Input names cannot be empty or duplicated.",
+      "invalid_input_order": "Each selected input must appear exactly once.",
       "empty_listening_mode_list": "Listening mode list cannot be empty"
     },
     "step": {
@@ -87,11 +88,22 @@
         "data_description": {
           "auto_input_names": "Import the receiver's labels for selected inputs that still have default names. Manual names take precedence.",
           "show_hdmi_ports": "Show labels such as HDMI 1 / Google TV for assigned inputs.",
-          "input_sources": "List of input sources supported by the receiver.",
+          "input_sources": "Choose which inputs to show. You can arrange them in the last step.",
           "listening_modes": "List of listening modes supported by the receiver.",
           "max_volume": "Receiver volume corresponding to 100% in Home Assistant.",
           "volume_mode": "Set the target immediately or approach it one receiver step at a time.",
           "volume_step_delay": "Minimum interval between volume commands in stepwise mode."
+        }
+      },
+      "input_order": {
+        "title": "Input order",
+        "description": "Drag inputs into the order you want in Home Assistant and the Onkyo card.",
+        "data": {
+          "input_order": "Arrange inputs",
+          "reset_input_order": "Restore automatic order"
+        },
+        "data_description": {
+          "reset_input_order": "Places numbered HDMI inputs first, in ascending order."
         }
       },
       "names": {
@@ -184,6 +196,7 @@
     },
     "sensor": {
       "dab_scan_status": {"name": "DAB list status"},
+      "last_played_track": {"name": "Last played track"},
       "audio_signal": {"name": "Audio signal"},
       "audio_input_channels": {"name": "Audio input channels"},
       "audio_output_channels": {"name": "Audio output channels"},

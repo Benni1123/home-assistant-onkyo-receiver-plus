@@ -3,11 +3,13 @@
 import asyncio
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from binascii import Error as Base64Error
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from itertools import count
 import json
 import re
+from time import monotonic
+from unicodedata import combining, normalize
 from xml.etree import ElementTree
 
 from aioonkyo import Instruction, Status, Zone, command, status
@@ -29,9 +31,11 @@ FOLDER_ICONS = {"29", "2b", "3b", "3c"}
 PLAYABLE_ICONS = {"2d", "2f", "36", "3f", "41"}
 ACCOUNT_ENTRIES = {"login", "log in", "sign in", "logout", "log out", "sign out"}
 LIST_MODES = {b"0", b"5"}
-ROOT_SEARCH_FOLDERS = {
-    "local radio", "lokales radio", "my presets", "meine presets", "meine voreinstellungen",
-}
+LOCAL_RADIO = {"local radio", "lokales radio"}
+PRESETS = {"my presets", "meine presets", "meine voreinstellungen"}
+MORE_STATIONS = {"more stations", "weitere sender", "mehr sender"}
+SEARCH_CACHE_SECONDS = 120
+SEARCH_CACHE_SIZE = 24
 
 
 @dataclass(frozen=True)
@@ -60,6 +64,24 @@ class Item:
     index: int
     title: str
     kind: str
+
+
+def search_text(text: str) -> str:
+    """Treat punctuation and accents as optional, e.g. '89 0 RTL'."""
+    plain = "".join(char for char in normalize("NFKD", text.casefold()) if not combining(char))
+    return " ".join(re.findall(r"[^\W_]+", plain))
+
+
+def station_name(title: str) -> str:
+    return search_text(station_label(title))
+
+
+def station_label(title: str) -> str:
+    return re.sub(r"\s+\([^()]*\)$", "", title).rstrip(" |")
+
+
+def folder_named(items: tuple[Item, ...], titles: set[str]) -> Item | None:
+    return next((item for item in items if item.kind == "folder" and item.title.casefold() in titles), None)
 
 
 def parse_view(data: bytes) -> View | None:
@@ -175,10 +197,12 @@ class TuneIn:
     """Serialize stateful directory navigation on the receiver's main zone."""
 
     def __init__(
-        self, manager: ReceiverManager, title_callback: Callable[[str | None], None]
+        self, manager: ReceiverManager, title_callback: Callable[[str | None], None],
+        station_callback: Callable[[str | None], None] = lambda _: None,
     ) -> None:
         self._manager = manager
         self._title_callback = title_callback
+        self._station_callback = station_callback
         self._lock = asyncio.Lock()
         self._sequence = count(1)
         self._pending: tuple[Callable[[Status], bool], asyncio.Future[Status]] | None = None
@@ -186,6 +210,7 @@ class TuneIn:
         self._view: View | None = None
         self._active: tuple[tuple[Item, ...], tuple[bytes, bytes, int, str]] | None = None
         self._station: str | None = None
+        self._search_cache: dict[tuple[Item, ...], tuple[float, tuple[Item, ...]]] = {}
         manager.callbacks.update.append(self._receive)
         manager.callbacks.disconnect.append(self._disconnect)
 
@@ -229,6 +254,8 @@ class TuneIn:
                     or previous_view.service != b"0E"
                     or (self._view.mode == b"2" and previous_view.mode != b"2")
                 ):
+                    if self._view.mode == b"2" and self._pending is None:
+                        self._station_callback(None)
                     metadata_query = b"NTI"
             elif (
                 message.raw_code == b"NTI"
@@ -314,11 +341,19 @@ class TuneIn:
             result.extend(await self._page(view, page, min(end - page, NETWORK_PAGE)))
         return tuple(result)
 
-    async def _verify_row(self, view: View, item: Item) -> None:
+    async def _verify_row(self, view: View, item: Item) -> Item:
         if item.index >= view.total or item not in await self._page(view, item.index, 1):
-            raise HomeAssistantError("The TuneIn list changed. Browse for the item again.")
+            self._search_cache.clear()
+            matches = [
+                row for row in await self._rows(view, 0, min(view.total, 500))
+                if row.kind == item.kind and row.title == item.title
+            ]
+            if len(matches) != 1 or view.total > 500:
+                raise HomeAssistantError("The TuneIn list changed. Browse for the item again.")
+            item = matches[0]
         if self._source != NET or (self._view and self._view.key != view.key):
             raise HomeAssistantError("The receiver menu changed while browsing TuneIn.")
+        return item
 
     @staticmethod
     def _select_row(item: Item) -> RawInstruction:
@@ -351,10 +386,10 @@ class TuneIn:
         assert view is not None
         self._active = current, view.key
         for folder in path[len(current):]:
-            await self._verify_row(view, folder)
+            verified = await self._verify_row(view, folder)
             expected_depth = view.depth + 1
             view = await self._list_view(
-                self._select_row(folder),
+                self._select_row(verified),
                 lambda candidate: candidate.service == b"0E" and candidate.mode in LIST_MODES
                 # NLT titles may differ from the verified NLA row, e.g.
                 # "Dance " for "Dance & Electronic". Require the actual
@@ -417,42 +452,116 @@ class TuneIn:
 
     async def search(self, value: str | None, words: str) -> SearchMedia:
         path, _ = parse_media_id(value)
-        needle = words.strip().casefold()
+        needle = search_text(words)
         if not needle:
             return SearchMedia(result=[])
         if path and path[-1].kind != "folder":
             path = path[:-1]
-        results = []
+        results: dict[str, tuple[int, BrowseMedia]] = {}
+
+        def collect(section: tuple[Item, ...], rows: tuple[Item, ...]) -> None:
+            for item in rows:
+                name = station_name(item.title)
+                if needle not in search_text(item.title):
+                    continue
+                if item.kind == "folder":
+                    rank = 3
+                elif name == needle:
+                    rank = 0
+                else:
+                    rank = 1 if name.startswith(needle) else 2
+                entry = media_item(section, item)
+                results[entry.media_content_id] = rank, entry
+
         try:
             async with self._lock, asyncio.timeout(25):
-                view = await self._open(path)
+                items = await self._search_rows(path)
+                collect(path, items)
                 if not path:
-                    root_items = await self._rows(view, 0, BROWSE_PAGE)
-                    results.extend(media_item(path, item) for item in root_items
-                                   if needle in item.title.casefold())
-                    for folder in root_items:
-                        if len(results) >= 100:
+                    if presets := folder_named(items, PRESETS):
+                        collect((presets,), await self._search_rows((presets,), cache=False))
+                    if local := folder_named(items, LOCAL_RADIO):
+                        local_items = await self._search_rows((local,))
+                        collect((local,), local_items)
+                        if not any(rank == 0 for rank, _ in results.values()):
+                            async for section, rows in self._country_search(local, local_items, needle):
+                                collect(section, rows)
+                                if any(rank == 0 for rank, _ in results.values()):
+                                    break
+                elif not any(rank == 0 for rank, _ in results.values()):
+                    async for section, rows in self._directory_search(path, items, needle):
+                        collect(section, rows)
+                        if any(rank == 0 for rank, _ in results.values()):
                             break
-                        if folder.kind == "folder" and folder.title.casefold() in ROOT_SEARCH_FOLDERS:
-                            section = (folder,)
-                            await self._search_section(
-                                section, await self._open(section), needle, results
-                            )
-                else:
-                    await self._search_section(path, view, needle, results)
+                    if not any(rank == 0 for rank, _ in results.values()):
+                        if more := folder_named(items, MORE_STATIONS):
+                            async for section, rows in self._search_pages((*path, more), 5):
+                                collect(section, rows)
+                                if any(rank == 0 for rank, _ in results.values()):
+                                    break
         except TimeoutError as err:
-            raise HomeAssistantError("Search timed out. Open a narrower TuneIn category.") from err
-        return SearchMedia(result=results)
+            if not results:
+                raise HomeAssistantError("Search timed out. Open a narrower TuneIn category.") from err
+        ordered = sorted(results.values(), key=lambda pair: pair[0])
+        return SearchMedia(result=[entry for _, entry in ordered[:100]])
 
-    async def _search_section(
-        self, path: tuple[Item, ...], view: View, needle: str, results: list[BrowseMedia]
-    ) -> None:
-        for offset in range(0, view.total, NETWORK_PAGE):
-            for item in await self._page(view, offset, min(NETWORK_PAGE, view.total - offset)):
-                if needle in item.title.casefold():
-                    results.append(media_item(path, item))
-                    if len(results) >= 100:
-                        return
+    async def _search_rows(self, path: tuple[Item, ...], *, cache: bool = True) -> tuple[Item, ...]:
+        if cache and (cached := self._search_cache.pop(path, None)):
+            if cached[0] > monotonic():
+                self._search_cache[path] = cached
+                return cached[1]
+        view = await self._open(path)
+        items = await self._rows(view, 0, view.total)
+        if cache and view.total <= 500:
+            if len(self._search_cache) >= SEARCH_CACHE_SIZE:
+                del self._search_cache[next(iter(self._search_cache))]
+            self._search_cache[path] = monotonic() + SEARCH_CACHE_SECONDS, items
+        return items
+
+    async def _country_search(
+        self, local: Item, local_items: tuple[Item, ...], needle: str
+    ) -> AsyncIterator[tuple[tuple[Item, ...], tuple[Item, ...]]]:
+        # TuneIn puts the country directory after the local stations.
+        country = next((
+            item for item in reversed(local_items)
+            if item.kind == "folder" and item.title.casefold().startswith(("all ", "ganz "))
+        ), None)
+        if not country:
+            return
+        path = (local, country)
+        async for section in self._directory_search(path, await self._search_rows(path), needle):
+            yield section
+
+    async def _directory_search(
+        self, path: tuple[Item, ...], items: tuple[Item, ...], needle: str
+    ) -> AsyncIterator[tuple[tuple[Item, ...], tuple[Item, ...]]]:
+        letter = needle[0] if needle[0].isalpha() else "#"
+        if names := folder_named(items, {"find by name", "nach name suchen"}):
+            names_path = (*path, names)
+            if bucket := folder_named(await self._search_rows(names_path), {letter}):
+                async for section in self._search_pages((*names_path, bucket), 6):
+                    yield section
+        if popular := folder_named(items, {"most popular", "beliebteste sender"}):
+            async for section in self._search_pages((*path, popular), 3):
+                yield section
+
+    async def _search_pages(
+        self, path: tuple[Item, ...], limit: int
+    ) -> AsyncIterator[tuple[tuple[Item, ...], tuple[Item, ...]]]:
+        for _ in range(limit):
+            if len(path) >= MAX_DEPTH:
+                return
+            try:
+                rows = await self._search_rows(path)
+            except HomeAssistantError:
+                # Optional menus can disappear or return to their parent.
+                self._search_cache.clear()
+                return
+            yield path, rows
+            more = folder_named(rows, MORE_STATIONS)
+            if more is None:
+                return
+            path = (*path, more)
 
     async def play(self, value: str) -> None:
         path, offset = parse_media_id(value)
@@ -461,7 +570,7 @@ class TuneIn:
         station = path[-1]
         async with self._lock:
             view = await self._open(path[:-1])
-            await self._verify_row(view, station)
+            station = await self._verify_row(view, station)
             self._active = None
             # The receiver can report playback before the new title; the title
             # or playback view may also differ from the menu's genre suffix.
@@ -478,3 +587,4 @@ class TuneIn:
                 ),
                 timeout=12,
             )
+            self._station_callback(station_label(station.title))

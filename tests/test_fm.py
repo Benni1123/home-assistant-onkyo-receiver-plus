@@ -153,6 +153,82 @@ class FmStationsTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HomeAssistantError):
             await fm.async_play(5)
 
+    async def test_seek_returns_the_frequency_confirmed_by_the_receiver(self):
+        manager = make_manager([
+            (is_raw(b"SLI"), status.InputSource(Code.SLI, b"24", InputSource.FM)),
+            (lambda message: message == RawInstruction(b"TUN", b"QSTN"),
+             status.Raw(b"TUN", b"08900")),
+            (lambda message: message == RawInstruction(b"TUN", b"UP"),
+             status.Raw(b"TUN", b"08905")),
+        ])
+        fm = FmStations(None, "entry", manager)
+        self.assertEqual(await fm.async_search_direction(up=True), 89.05)
+
+    async def test_shared_presets_show_both_bands_and_fm_recall_checks_the_band(self):
+        table = (
+            b'<response status="ok"><device><presetlist>'
+            b'<preset id="0e" band="2" freq="0" name="SPUTNIK"/>'
+            b'<preset id="0f" band="0" freq="89000" name="89.0 RTL"/>'
+            b'<preset id="14" band="0" freq="0" name=""/>'
+            b'</presetlist></device></response>'
+        )
+        manager = make_manager([
+            (is_raw(b"SLI"), status.InputSource(Code.SLI, b"24", InputSource.FM)),
+            (is_raw(b"NRI"), status.Raw(b"NRI", table)),
+            (is_raw(b"TUN"), status.Raw(b"TUN", b"08900")),
+            (is_raw(b"PRS"), status.TunerPreset(Code.PRS, b"0F", 15)),
+        ])
+        fm = FmStations(None, "entry", manager)
+        self.assertEqual(await fm.async_info(), {
+            "stations": [], "frequency": 89.0, "free_presets": [20],
+            "presets": [
+                {"number": 14, "name": "SPUTNIK", "band": "DAB", "freq": None,
+                 "identity": "2:0:SPUTNIK"},
+                {"number": 15, "name": "89.0 RTL", "band": "FM", "freq": 89.0,
+                 "identity": "0:89000:89.0 RTL"},
+            ],
+        })
+        self.assertEqual(await fm.async_play_preset(15), 89.0)
+        self.assertIn(command.TunerPreset(Zone.MAIN, 15), manager.writes)
+        with self.assertRaises(ServiceValidationError):
+            await fm.async_play_preset(14)
+
+    async def test_store_checks_existing_slot_and_verifies_new_band_and_frequency(self):
+        def table(preset):
+            return status.Raw(b"NRI", (
+                f'<response status="ok"><device><presetlist>{preset}</presetlist></device></response>'
+            ).encode())
+
+        old = table('<preset id="0e" band="2" freq="0" name="SPUTNIK"/>')
+        new = table('<preset id="0e" band="0" freq="89000" name=""/>')
+        manager = make_manager([
+            (is_raw(b"NRI"), old),
+            (is_raw(b"SLI"), status.InputSource(Code.SLI, b"24", InputSource.FM)),
+            (is_raw(b"TUN"), status.Raw(b"TUN", b"08900")),
+        ])
+        original_write = manager.write
+        stored = False
+
+        async def write(message):
+            nonlocal stored
+            if is_raw(b"PRM")(message):
+                self.assertEqual(message, RawInstruction(b"PRM", b"0E"))
+                stored = True
+                return
+            if stored and is_raw(b"NRI")(message):
+                for callback in list(manager.callbacks.update):
+                    await callback(new)
+                return
+            await original_write(message)
+
+        manager.write = write
+        fm = FmStations(None, "entry", manager)
+        with self.assertRaises(ServiceValidationError):
+            await fm.async_store_preset(14, frequency=89.0)
+        self.assertFalse(stored)
+        await fm.async_store_preset(14, frequency=89.0, replace="2:0:SPUTNIK")
+        self.assertTrue(stored)
+
     async def test_browse_and_search(self):
         fm = FmStations(None, "entry", SimpleNamespace())
         await fm.async_save_station("radio SAW", 89.0)

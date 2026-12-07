@@ -151,3 +151,23 @@ def add_hdmi_prefixes(
             result[source] = label
             occupied.add(label.casefold())
     return result
+
+
+def ordered_input_sources(
+    names: dict[InputSource, str],
+    ports: dict[InputSource, int] | None = None,
+    preferred_order: list[str] | None = None,
+) -> list[InputSource]:
+    """Apply saved input IDs, with a stable HDMI-first order for remaining inputs."""
+    assignments = ports or {}
+    positions = {code: index for index, code in enumerate(preferred_order or [])}
+
+    def sort_key(source: InputSource) -> tuple[int, int]:
+        if source.value in positions:
+            return 0, positions[source.value]
+        port = assignments.get(source)
+        if port is None and (match := re.match(r"\s*HDMI\s*(\d+)\b", names[source], re.I)):
+            port = int(match[1])
+        return (1, port) if port is not None else (2, 0)
+
+    return sorted(names, key=sort_key)

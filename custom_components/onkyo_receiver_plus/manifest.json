@@ -1,6 +1,7 @@
 {
   "domain": "onkyo_receiver_plus",
   "name": "Onkyo Receiver Plus",
+  "after_dependencies": ["frontend"],
   "codeowners": ["@Benni1123"],
   "config_flow": true,
   "connectivity": ["network"],
@@ -11,5 +12,5 @@
   "issue_tracker": "https://github.com/Benni1123/home-assistant-onkyo-receiver-plus/issues",
   "loggers": ["aioonkyo"],
   "requirements": ["aioonkyo==0.4.0"],
-  "version": "0.5.10"
+  "version": "0.6.0"
 }

@@ -2,7 +2,10 @@
 
 from dataclasses import dataclass
 import logging
+from pathlib import Path
 
+from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, add_extra_js_url
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, Platform
 from homeassistant.core import HomeAssistant
@@ -32,6 +35,7 @@ PLATFORMS = [
 ]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+CARD_URL = f"/{DOMAIN}/onkyo-receiver-card.js"
 
 
 @dataclass
@@ -53,6 +57,12 @@ type OnkyoConfigEntry = ConfigEntry[OnkyoData]
 async def async_setup(hass: HomeAssistant, _: ConfigType) -> bool:
     """Set up Onkyo component."""
     async_setup_services(hass)
+    if hass.http is not None and DATA_EXTRA_MODULE_URL in hass.data:
+        card = Path(__file__).parent / "www" / "onkyo-receiver-card.js"
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(CARD_URL, str(card), cache_headers=False)]
+        )
+        add_extra_js_url(hass, CARD_URL)
     return True
 
 

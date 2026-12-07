@@ -34,6 +34,8 @@ class TuneInTests(unittest.IsolatedAsyncioTestCase):
             (f"Station {index}", "2d", "1") for index in range(1, 250)
         ]
         self.local_rows[150] = ("Example FM (Local Radio)", "2d", "1")
+        self.extra_menus = {}
+        self.extra_links = {}
         self.manager = SimpleNamespace(
             connected=True,
             write=self.write,
@@ -52,6 +54,7 @@ class TuneInTests(unittest.IsolatedAsyncioTestCase):
             "presets": ([("Example Favorite", "2d", "1")], 2, "My Presets"),
             "location": ([("Europe", "29", "1")], 2, "By Location"),
             "europe": ([("Europe FM", "2d", "1")], 3, "Europe"),
+            **self.extra_menus,
         }[self.menu]
         depth_flag = "1" if depth == 1 else "2"
         await self.emit(
@@ -92,6 +95,9 @@ class TuneInTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(index, 0)
                 self.menu = "europe"
                 await self.list_header()
+            elif destination := self.extra_links.get((self.menu, index)):
+                self.menu = destination
+                await self.list_header()
             else:
                 rows = await self.list_header()
                 await self.emit(b"NTI", rows[index][0].encode())
@@ -125,6 +131,31 @@ class TuneInTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({item.title for item in results.result}, {
             "Example Favorite", "Example FM (Local Radio)",
         })
+
+    async def test_search_follows_country_letter_and_more_stations(self):
+        country_index = len(self.local_rows)
+        self.local_rows.append(("All Germany", "29", "1"))
+        self.local_rows[1] = ("Radio Welle Rügen Plus", "2d", "1")
+        self.extra_menus.update({
+            "country": ([("Find by Name", "29", "1")], 3, "All Germany"),
+            "names": ([("R", "29", "1")], 4, "Find by Name"),
+            "letter": ([("More Stations", "29", "1")], 5, "R"),
+            "more": ([("Radio Welle Rügen (Pop)", "2d", "1")], 6, "R"),
+        })
+        self.extra_links.update({
+            ("local", country_index): "country", ("country", 0): "names",
+            ("names", 0): "letter", ("letter", 0): "more",
+        })
+        result = await self.tunein.search(ROOT_ID, "radio welle rugen")
+        self.assertEqual([item.title for item in result.result], [
+            "Radio Welle Rügen (Pop)", "Radio Welle Rügen Plus",
+        ])
+        station = result.result[0]
+        self.assertEqual([row.title for row in parse_media_id(station.media_content_id)[0]], [
+            "Local Radio", "All Germany", "Find by Name", "R", "More Stations", station.title,
+        ])
+        await self.tunein.play(station.media_content_id)
+        self.title.assert_called_with(station.title)
 
     async def test_nested_categories_work(self):
         root = await self.tunein.browse(ROOT_ID)
@@ -177,6 +208,20 @@ class TuneInTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(HomeAssistantError, "list changed"):
             await self.tunein.play(station_id)
         self.assertNotIn(RawInstruction(b"NLS", b"I00151"), self.writes)
+
+    async def test_saved_station_can_move_but_must_be_unique(self):
+        station = self.local_rows[150]
+        favorite = media_id((Item(1, "Local Radio", "folder"), Item(150, station[0], "station")))
+        self.local_rows[150] = ("Other Station", "2d", "1")
+        self.local_rows[151] = self.local_rows[152] = station
+        with self.assertRaisesRegex(HomeAssistantError, "list changed"):
+            await self.tunein.play(favorite)
+        self.assertNotIn(RawInstruction(b"NLS", b"I00152"), self.writes)
+        self.assertNotIn(RawInstruction(b"NLS", b"I00153"), self.writes)
+
+        self.local_rows[151] = ("Another Station", "2d", "1")
+        await self.tunein.play(favorite)
+        self.assertIn(RawInstruction(b"NLS", b"I00153"), self.writes)
 
     def test_media_id_and_xml_validation(self):
         path = (Item(1, "Überregionale Sender", "folder"),)

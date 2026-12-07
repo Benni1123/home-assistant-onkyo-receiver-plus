@@ -110,6 +110,8 @@ class DabRadioTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_enumerate_mutes_steps_and_restores(self):
         radio = self.make_radio(["Beta", "Gamma", "Alpha", "Beta"])
+        radio.services = ["Alpha"]
+        await radio.async_save_favorite("My station", "Alpha")
         services = await radio.async_enumerate()
         # The current service is read first, then the tuner steps.
         self.assertEqual(services, ["Beta", "Gamma", "Alpha"])
@@ -128,7 +130,10 @@ class DabRadioTest(unittest.IsolatedAsyncioTestCase):
             command.Muting(Zone.MAIN, command.Muting.Param.OFF), manager.writes
         )
         # The list was cached.
-        self.assertEqual(radio._store.data, {"services": ["Beta", "Gamma", "Alpha"]})
+        self.assertEqual(radio._store.data, {
+            "services": ["Beta", "Gamma", "Alpha"],
+            "favorites": [{"name": "My station", "station": "Alpha"}],
+        })
         self.assertFalse(radio.enumerating)
 
     async def test_browse_uses_cache_without_stepping(self):

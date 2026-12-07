@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.6.0 — since 0.5.10
+
+### Dashboard card and inputs
+
+- Add the **Onkyo Receiver Plus** card to Home Assistant's card picker. It ships with the integration and offers a standard HA player or a built-in Material You player, with combined, player-only, and remote-only layouts.
+- Configure Main and Zone 2 buttons, their order, spacers, columns, and touch target size in the visual editor. The player can show or hide the room and device names independently. Input icons have automatic defaults and optional per-input overrides.
+- Add compact, theme-aware controls, press feedback, directional hold-to-repeat, a listening-mode picker with the current mode, and explanations for unavailable commands. In the combined layout, the extra controls are hidden while the player is off.
+- Add drag-and-drop input ordering in the integration options. Automatic order uses the receiver's HDMI assignments (HDMI 1, HDMI 2, and so on), followed by the other inputs. Custom order is shared by Home Assistant and the Onkyo card and stays intact when inputs are renamed.
+
+### NET services, TuneIn, and playback history
+
+- Add a configurable services menu with direct AVR shortcuts for TuneIn, Spotify, Deezer, TIDAL, Amazon Music, Music Server, and front/rear USB. AirPlay and Google Cast entries explain how to start a session from a sender device.
+- Show the receiver-reported NET service under the track title and the Cast app name when available. Clear stale metadata when changing services. Preserve artwork proportions, retry late images, and keep the layout stable when covers arrive or briefly drop out during TuneIn playback.
+- Add a last-played-track sensor with title, artist and source where available. It restores its last value, avoids logging station-only announcements as tracks, and supports a five-track history dialog with timestamps and a link to the native sensor history.
+- Add a dedicated TuneIn dialog with search, regional navigation, paged station lists, and per-user favorites. Tap a station to play or tap its star to save it. If a favorite moved, recover an exact match or display the candidates for confirmation.
+- Expand the shared TuneIn search beyond the immediate Local Radio list: search regional alphabet and popular lists, follow additional station pages, and prefer exact matches.
+
+### FM and DAB radio
+
+- Add dedicated FM and DAB dialogs with separate Home Assistant favorites and all 40 shared AVR preset slots. Show the stored station or frequency and FM/DAB type when known, and mark empty slots.
+- For FM, enter a frequency directly or step/seek up and down using the receiver's current Manual/Auto mode, then save the result under a name. Refresh the displayed frequency after changing sources without overwriting an unsaved edit.
+- For DAB, search the cached service list, step between stations, refresh the cache from the services known to the AVR, and save named favorites. An antenna scan for new services is still started on the receiver.
+- Recall or store AVR presets from either radio dialog. Verify the selected station and slot, and require explicit confirmation before overwriting an occupied slot. Expose the radio operations through the `onkyo_receiver_plus.radio_control` action.
+
 ## 0.5.10
 
 - Expand the remote with standby, display info, input stepping, and the Movie/TV, Music, and Game listening-mode buttons from the Onkyo web interface.

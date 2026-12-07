@@ -23,6 +23,7 @@ from homeassistant.components.media_player import (
 from homeassistant.components.media_player.errors import BrowseError, SearchError
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util.hass_dict import HassKey
@@ -32,6 +33,7 @@ from .const import (
     LEGACY_HDMI_OUTPUT_MAPPING,
     LEGACY_REV_HDMI_OUTPUT_MAPPING,
     OPTION_AUTO_INPUT_NAMES,
+    OPTION_INPUT_ORDER,
     OPTION_MAX_VOLUME,
     OPTION_SHOW_HDMI_PORTS,
     OPTION_VOLUME_MODE,
@@ -51,6 +53,7 @@ from .source_names import (
     HDMI_ASSIGNMENT_CODE,
     HDMI_ASSIGNMENT_QUERY,
     add_hdmi_prefixes,
+    ordered_input_sources,
     apply_input_names,
     parse_hdmi_assignments,
     parse_input_names,
@@ -129,7 +132,21 @@ VIDEO_INFORMATION_MAPPING = [
 ]
 
 
-NET_META_CODES = {b"NTI", b"NAT", b"NAL", b"NJA"}
+NET_META_CODES = (b"NLT", b"NDN", b"NTI", b"NAT", b"NAL", b"NJA")
+NET_SERVICES = {
+    b"00": "Music Server",
+    b"0A": "Spotify",
+    b"0E": "TuneIn",
+    b"12": "Deezer",
+    b"1B": "TIDAL",
+    b"1C": "Amazon Music",
+    b"1D": "Play Queue",
+    b"42": "DTS Play-Fi",
+    b"44": "AirPlay",
+    b"45": "Amazon Alexa",
+    b"F0": "USB Front",
+    b"F1": "USB Rear",
+}
 
 
 async def async_setup_entry(
@@ -156,9 +173,11 @@ async def async_setup_entry(
     max_volume: float = entry.options[OPTION_MAX_VOLUME]
     sources = data.sources
     unprefixed_sources = data.sources
+    hdmi_ports: dict[InputSource, int] = {}
     import_input_names = entry.options.get(OPTION_AUTO_INPUT_NAMES, True)
     can_read_hdmi_ports = manager.info.model_name.upper() == "TX-NR6050"
     show_hdmi_ports = entry.options.get(OPTION_SHOW_HDMI_PORTS, True)
+    input_order = entry.options.get(OPTION_INPUT_ORDER)
     sound_modes = data.sound_modes
     fm_stations = data.fm
     dab_radio = data.dab
@@ -187,7 +206,7 @@ async def async_setup_entry(
 
     @callback
     def refresh_source_names() -> None:
-        nonlocal sources, unprefixed_sources
+        nonlocal sources, unprefixed_sources, hdmi_ports
         new_names = (
             apply_input_names(data.sources, manager.input_names)
             if import_input_names else data.sources
@@ -196,11 +215,16 @@ async def async_setup_entry(
             add_hdmi_prefixes(new_names, manager.hdmi_ports)
             if show_hdmi_ports else new_names
         )
-        if new_sources != sources or new_names != unprefixed_sources:
+        if (
+            new_sources != sources
+            or new_names != unprefixed_sources
+            or manager.hdmi_ports != hdmi_ports
+        ):
             sources = new_sources
             unprefixed_sources = new_names
+            hdmi_ports = manager.hdmi_ports
             for entity in entities.values():
-                entity.update_source_names(sources, unprefixed_sources)
+                entity.update_source_names(sources, unprefixed_sources, hdmi_ports)
 
     async def update_callback(message: Status) -> None:
         if isinstance(message, status.Raw):
@@ -253,12 +277,13 @@ async def async_setup_entry(
                 ),
                 sources=data.sources,
                 sound_modes=sound_modes,
+                input_order=input_order,
                 tunein_supported=zone is Zone.MAIN and can_read_hdmi_ports,
                 fm_stations=fm_stations,
                 dab_radio=dab_radio,
             )
-            if sources != data.sources or unprefixed_sources != data.sources:
-                zone_entity.update_source_names(sources, unprefixed_sources)
+            if sources != data.sources or unprefixed_sources != data.sources or hdmi_ports:
+                zone_entity.update_source_names(sources, unprefixed_sources, hdmi_ports)
             entities[zone] = zone_entity
             async_add_entities([zone_entity])
 
@@ -295,6 +320,7 @@ class OnkyoMediaPlayer(MediaPlayerEntity):
         ramp_delay: float,
         sources: dict[InputSource, str],
         sound_modes: dict[ListeningMode, str],
+        input_order: list[str] | None = None,
         tunein_supported: bool = False,
         fm_stations: FmStations | None = None,
         dab_radio: DabRadio | None = None,
@@ -318,10 +344,13 @@ class OnkyoMediaPlayer(MediaPlayerEntity):
         self._ramp_task: asyncio.Task[None] | None = None
         self._volume_reports: asyncio.Queue[int] | None = None
         self._net_meta_unsub: CALLBACK_TYPE | None = None
+        self._net_service_id = b""
+        self._net_service_name: str | None = None
 
         self._current_source: InputSource | None = None
         self._tuner_station_name: str | None = None
         self._fm_frequency: int | None = None
+        self._input_order = input_order
         self._set_source_mapping(sources)
         self._original_source_mapping = self._rev_source_mapping.copy()
         self._unprefixed_source_mapping: dict[str, InputSource] = {}
@@ -340,7 +369,9 @@ class OnkyoMediaPlayer(MediaPlayerEntity):
         self._attr_sound_mode_list = list(self._rev_sound_mode_mapping)
 
         self._attr_supported_features = SUPPORTED_FEATURES_BASE
-        self._tunein = TuneIn(manager, self._set_network_title) if tunein_supported else None
+        self._track_station: str | None = None
+        self._cast_playback = False
+        self._tunein = TuneIn(manager, self._set_network_title, self._set_track_station) if tunein_supported else None
         # DAB+ and the FM station book always act on the main zone, so only the
         # main-zone player offers them.
         self._fm = fm_stations if zone is Zone.MAIN else None
@@ -401,6 +432,15 @@ class OnkyoMediaPlayer(MediaPlayerEntity):
             return self.source or self._source_mapping.get(
                 self._current_source, get_meaning(self._current_source)
             )
+        return None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str] | None:
+        """Report the receiver's current network service separately from its input."""
+        if self._current_source == NET and self.state == MediaPlayerState.ON:
+            service = self._net_service_name or NET_SERVICES.get(self._net_service_id)
+            if service:
+                return {"net_service": service}
         return None
 
     @property
@@ -647,7 +687,9 @@ class OnkyoMediaPlayer(MediaPlayerEntity):
         message = command.InputSource(self._zone, selected)
         await self._manager.write(message)
 
-    def _set_source_mapping(self, sources: dict[InputSource, str]) -> None:
+    def _set_source_mapping(
+        self, sources: dict[InputSource, str], hdmi_ports: dict[InputSource, int] | None = None
+    ) -> None:
         zone_sources = InputSource.for_zone(self._zone)
         self._source_mapping = {
             key: value for key, value in sources.items() if key in zone_sources
@@ -655,16 +697,24 @@ class OnkyoMediaPlayer(MediaPlayerEntity):
         self._rev_source_mapping = {
             value: key for key, value in self._source_mapping.items()
         }
-        self._attr_source_list = list(self._rev_source_mapping)
+        self._attr_source_list = list(
+            dict.fromkeys(
+                self._source_mapping[source]
+                for source in ordered_input_sources(
+                    self._source_mapping, hdmi_ports, self._input_order
+                )
+            )
+        )
 
     @callback
     def update_source_names(
         self,
         sources: dict[InputSource, str],
         unprefixed_sources: dict[InputSource, str] | None = None,
+        hdmi_ports: dict[InputSource, int] | None = None,
     ) -> None:
         """Update the selectable labels and current label without switching inputs."""
-        self._set_source_mapping(sources)
+        self._set_source_mapping(sources, hdmi_ports)
         self._unprefixed_source_mapping = {
             name: source
             for source, name in (unprefixed_sources or {}).items()
@@ -757,11 +807,36 @@ class OnkyoMediaPlayer(MediaPlayerEntity):
 
     def _clear_net_media(self) -> None:
         """Drop NET playback metadata, e.g. after leaving NET or standby."""
+        self._net_service_id = b""
+        self._net_service_name = None
+        self._clear_net_track()
+
+    def _clear_net_track(self) -> None:
         self._attr_media_title = None
         self._attr_media_artist = None
         self._attr_media_album_name = None
         self._attr_media_image_url = None
         self._attr_media_image_hash = None
+        self._track_station = None
+        self._cast_playback = False
+        self._emit_track_metadata(b"", "")
+
+    @callback
+    def _set_track_station(self, name: str | None) -> None:
+        self._track_station = name
+        self._emit_track_source()
+
+    def _emit_track_source(self) -> None:
+        service = self._net_service_name or NET_SERVICES.get(self._net_service_id, "")
+        if self._cast_playback and service:
+            service = f"{service} (Cast)"
+        self._emit_track_metadata(b"SRC", self._track_station or service)
+
+    def _emit_track_metadata(self, code: bytes, text: str) -> None:
+        if self.hass is not None and self._zone is Zone.MAIN:
+            async_dispatcher_send(
+                self.hass, f"{DOMAIN}_track_{self._manager.entry.entry_id}", code, text
+            )
 
     async def async_get_media_image(self) -> tuple[bytes | None, str | None]:
         """Proxy the AVR's artwork, stripping its nonstandard CGI preamble."""
@@ -774,19 +849,33 @@ class OnkyoMediaPlayer(MediaPlayerEntity):
         text = parameter.decode("utf-8", "replace").strip()
         if self._current_source != NET:
             return
-        if code == b"NTI":
-            if self._current_source != NET:
+        if code == b"NLT":
+            service = parameter[:2].upper()
+            if len(parameter) < 22 or any(byte not in b"0123456789ABCDEF" for byte in service):
                 return
+            if self._net_service_id and service != self._net_service_id:
+                self._net_service_name = None
+                self._clear_net_track()
+            self._net_service_id = service
+            self._emit_track_source()
+        elif code == b"NDN":
+            self._net_service_name = text.removeprefix("Casting ") or None
+            self._cast_playback = text.startswith("Casting ")
+            self._emit_track_source()
+        elif code == b"NTI":
             self._attr_media_title = text or None
             self._attr_media_image_hash = str(monotonic_ns())
             # The receiver serves the current artwork anonymously on this URL.
             self._attr_media_image_url = (
                 f"http://{self._manager.info.host}/album_art.cgi" if text else None
             )
+            service = self._net_service_name or NET_SERVICES.get(self._net_service_id, "")
+            self._emit_track_metadata(code, "" if text.casefold() == service.casefold() else text)
             # Do not query NTI again in response to NTI: that creates an
             # endless metadata polling loop on the shared connection.
         elif code == b"NAT":
             self._attr_media_artist = text or None
+            self._emit_track_metadata(code, text)
         elif code == b"NAL":
             self._attr_media_album_name = text or None
         elif code == b"NJA":

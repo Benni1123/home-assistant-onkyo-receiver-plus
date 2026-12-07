@@ -31,6 +31,65 @@ save_fm_station:
           max: 108
           step: 0.05
           mode: box
+radio_control:
+  name: Control radio
+  description: Browse, tune and save FM or DAB stations and manage the shared receiver presets.
+  fields:
+    entity_id:
+      name: Media player
+      required: true
+      selector:
+        entity:
+          integration: onkyo_receiver_plus
+          domain: media_player
+    action:
+      name: Action
+      required: true
+      selector:
+        select:
+          options: [info, tune, up, down, preset, store_preset, save, scan]
+    band:
+      name: Radio band
+      required: true
+      selector:
+        select:
+          options: [FM, DAB]
+    frequency:
+      name: Frequency (MHz)
+      description: FM frequency for the tune action.
+      selector:
+        number:
+          min: 87.5
+          max: 108
+          step: 0.05
+          mode: box
+    preset:
+      name: Preset number
+      description: Receiver slot to recall or save.
+      selector:
+        number:
+          min: 1
+          max: 40
+          mode: box
+    preset_band:
+      name: Preset band
+      description: The band shown for a preset being recalled.
+      selector:
+        select:
+          options: [FM, DAB]
+    station:
+      name: DAB station
+      selector:
+        text:
+    name:
+      name: Home Assistant favorite name
+      selector:
+        text:
+    replace:
+      name: Expected existing preset identity
+      description: Required to replace a populated slot; use the identity returned by info.
+      selector:
+        text:
 delete_fm_station:
   name: Delete FM station
   description: Removes a station from the integration's own FM station book.
