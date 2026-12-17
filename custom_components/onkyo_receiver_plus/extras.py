@@ -1,4 +1,10 @@
-"""Controls and signal information for the TX-NR6050."""
+"""Receiver controls and signal information beyond the media players.
+
+The TX-NR6050 is verified, so all of its controls are created up front. On
+other models a control's entity is added once the receiver has reported a
+value for it, and the controls a receiver has reported are remembered, so
+their entities also exist while it is in standby.
+"""
 
 import asyncio
 from datetime import datetime, timedelta
@@ -8,16 +14,40 @@ import re
 from aioonkyo import Status, Zone, query, status
 from aioonkyo.instruction import RawInstruction
 
-from homeassistant.core import CALLBACK_TYPE, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
+from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, InputSource
 from .receiver import ReceiverManager
 from .source_names import DEVICE_INFO_CODE, parse_firmware_version
+from .subwoofer import (
+    CENTER_MAX_LEVEL,
+    CENTER_MIN_LEVEL,
+    decode_half_db,
+    decode_level,
+    encode_half_db,
+)
 
 _LOGGER = logging.getLogger(__name__)
+
+CAPABILITY_STORE_VERSION = 1
+SAVE_DELAY = 5
+VERIFIED_MODELS = frozenset({"TX-NR6050"})
+# Controls created up front on verified models, as before feature detection.
+VERIFIED_KEYS = frozenset({
+    "bass", "treble", "vocal", "dts_dialog", "av_sync", "sleep_timer",
+    "tuner_preset", "fm_frequency", "subwoofer_level",
+    "dimmer", "late_night", "hdmi_output", "accueq", "manual_eq",
+    "digital_filter", "stereo_assign",
+    "music_optimizer", "hdmi_cec", "hdmi_audio_out", "arc", "cinema_filter",
+    "audio_signal", "audio_input_channels", "audio_output_channels",
+    "video_signal", "video_hdr", "display", "firmware_version",
+    "speaker_configuration", "receiver_temperature", "hdmi_routing",
+    "network_standby", "dts_dialog_supported",
+})
 
 DIMMER = {"bright": b"00", "dim": b"01", "dark": b"02"}
 NIGHT = {"off": b"00", "on": b"01", "high": b"02", "auto": b"03"}
@@ -57,6 +87,8 @@ CONTROL_CODES = {
     "stereo_assign": b"SAM",
     "tuner_preset": b"PRS",
     "fm_frequency": b"TUN",
+    "center_level": b"CTL",
+    "subwoofer_level": b"SWL",
 }
 
 STARTUP_CODES = tuple(
@@ -76,6 +108,8 @@ def integer_parameter(
     """Encode a validated numeric control value."""
     if not minimum <= value <= maximum or abs(value / step - round(value / step)) > 1e-6:
         raise ValueError("Value is outside the allowed range or step.")
+    if key == "center_level":
+        return encode_half_db(value, CENTER_MIN_LEVEL, CENTER_MAX_LEVEL)
     number = round(value)
     if key in {"bass", "treble"}:
         return (key[0].upper() + (f"{number:+02X}" if number else "00")).encode()
@@ -109,6 +143,12 @@ def raw_value(code: bytes, parameter: bytes) -> tuple[str, str | int | float | b
     if code == b"TUN" and re.fullmatch(rb"\d{5}", parameter):
         if 8750 <= (freq := int(parameter)) <= 10800:
             return "fm_frequency", freq / 100
+    if code == b"CTL" and (
+        level := decode_half_db(parameter, CENTER_MIN_LEVEL, CENTER_MAX_LEVEL)
+    ) is not None:
+        return "center_level", level
+    if code == b"SWL" and (level := decode_level(parameter)) is not None:
+        return "subwoofer_level", level
     if code == b"SLP" and parameter == b"OFF":
         return "sleep_timer", 0
     if code == b"NSB" and parameter in (b"ON", b"OFF"):
@@ -162,6 +202,12 @@ class ReceiverExtras:
     def __init__(self, manager: ReceiverManager) -> None:
         self.manager = manager
         self.signal = f"{DOMAIN}_{manager.entry.entry_id}_extras"
+        self.capability_signal = f"{self.signal}_capabilities"
+        self.verified = (
+            str(getattr(manager.info, "model_name", "")).upper() in VERIFIED_MODELS
+        )
+        self.supported: set[str] = set(VERIFIED_KEYS) if self.verified else set()
+        self._store: Store | None = None
         self.values: dict[str, str | int | float | bool | None] = {}
         self.audio: dict[str, str] = {}
         self.video: dict[str, str] = {}
@@ -180,6 +226,33 @@ class ReceiverExtras:
                 manager.hass, self._refresh_temperature, TEMPERATURE_INTERVAL
             )
         )
+
+    async def async_load(self) -> None:
+        """Restore the controls this receiver reported before."""
+        self._store = Store(
+            self.manager.hass,
+            CAPABILITY_STORE_VERSION,
+            capability_store_key(self.manager.entry.entry_id),
+        )
+        data = await self._store.async_load()
+        if isinstance(data, dict) and isinstance(keys := data.get("keys"), list):
+            self.supported.update(key for key in keys if isinstance(key, str))
+
+    @callback
+    def _learn(self) -> None:
+        """Remember controls the receiver answered and announce new ones."""
+        found = {key for key, value in self.values.items() if value is not None}
+        if self.firmware is not None:
+            found.add("firmware_version")
+        if not (new := found - self.supported):
+            return
+        self.supported |= new
+        if self._store is not None:
+            self._store.async_delay_save(
+                lambda: {"keys": sorted(self.supported)}, SAVE_DELAY
+            )
+        _LOGGER.debug("Receiver reported new controls: %s", ", ".join(sorted(new)))
+        async_dispatcher_send(self.manager.hass, self.capability_signal, new)
 
     @callback
     def _publish(self) -> None:
@@ -272,6 +345,7 @@ class ReceiverExtras:
             firmware = parse_firmware_version(message.parameter)
             if firmware is not None and firmware != self.firmware:
                 self.firmware = firmware
+                self._learn()
                 self._publish()
             return
         if not isinstance(message, status.Raw) and message.zone is not Zone.MAIN:
@@ -375,4 +449,15 @@ class ReceiverExtras:
                 self.values["video_hdr"] = self.video.get("input_hdr")
             case _:
                 return
+        self._learn()
         self._publish()
+
+
+def capability_store_key(entry_id: str) -> str:
+    """Storage key for the controls a config entry's receiver has reported."""
+    return f"{DOMAIN}_{entry_id}_capabilities"
+
+
+async def async_remove_capabilities(hass: HomeAssistant, entry_id: str) -> None:
+    """Forget the reported controls when the config entry is removed."""
+    await Store(hass, CAPABILITY_STORE_VERSION, capability_store_key(entry_id)).async_remove()

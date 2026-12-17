@@ -9,7 +9,7 @@
 ## Kompatibilität
 
 - **Home Assistant:** 2026.11.3 oder neuer.
-- **Getesteter Receiver:** Onkyo TX-NR6050. Bei anderen eISCP-fähigen Onkyo-, Integra- und Pioneer-Modellen können die Grundfunktionen ebenfalls funktionieren. Zusatzfunktionen und Fernbedienungstasten hängen von Modell, Firmware, Eingang und Hörmodus ab. Ältere Geräte mit dem Pioneer-Protokoll werden nicht unterstützt.
+- **Getestete Receiver:** Onkyo TX-NR6050, bei dem alle Steuerelemente von Anfang an angelegt werden. Bei anderen eISCP-fähigen Onkyo-, Integra- und Pioneer-Modellen werden die Zusatzfunktionen (Klang, Pegel, Einschlaftimer, EQ, HDMI- und Displayeinstellungen, Signalsensoren) angelegt, sobald der Receiver sie meldet: Hauptzone einmal einschalten, dann erscheinen sie nach wenigen Sekunden und bleiben auch im Standby erhalten. Der TX-RZ830 wurde so geprüft. Fernbedienungstasten hängen von Modell, Firmware, Eingang und Hörmodus ab. Ältere Geräte mit dem Pioneer-Protokoll werden nicht unterstützt.
 - **Netzwerk:** Der Receiver muss von Home Assistant aus über TCP-Port `60128` erreichbar sein. Cover benötigen zusätzlich HTTP-Zugriff auf den AVR. Zum Einschalten aus dem Standby muss am Receiver **Netzwerk-Standby** aktiviert sein.
 
 ## Funktionen
@@ -21,7 +21,7 @@ Zonen, Bedienelemente und Sensoren werden in Home Assistant unter einem Receiver
 | Medienplayer / Zonen | Ein/Aus, Stummschaltung, Lautstärke, Eingänge und Hörmodi. Verfügbare Zonen werden erkannt und demselben Gerät zugeordnet. Zusatzregler und Medien-Browser bedienen die Hauptzone; nicht alle Funktionen sind für Zone 2 verfügbar. |
 | Lautstärke | Sofort oder in bestätigten Schritten über den **normalen HA-Slider**, mit Lautstärkelimit, einstellbarer Schritt-Pause und Lautstärkeauflösung. Kein zusätzlicher eigener Slider nötig. |
 | Eingangsnamen | Receiver-Namen und HDMI-Zuordnungen, z. B. **HDMI 2 / Konsole**. Beim Öffnen der Optionen frisch über die gemeinsame Verbindung abgefragt. Automatische Namensübernahme und HDMI-Präfixe sind optional; eigene HA-Namen bleiben möglich. |
-| Subwoofer | Temporärer Pegel: **−15 bis +12 dB in 0,5-dB-Schritten**. Keine dauerhafte Kalibrierung; wird im Standby zurückgesetzt. |
+| Subwoofer / Center | Temporärer Pegel: Subwoofer **−15 bis +12 dB**, Center **−12 bis +12 dB** (sofern der Receiver ihn meldet), jeweils in **0,5-dB-Schritten**. Keine dauerhafte Kalibrierung; wird im Standby zurückgesetzt. |
 | Klang / Dialog / Verzögerung | Bass und Höhen (**−10 bis +10 dB**), Dialogpegel (**0–5**), DTS:X Dialog Control (**0–6 dB**, bei Unterstützung), A/V-Sync (**0–500 ms in 5-ms-Schritten**). |
 | Hörmodi / Equalizer | Hörmodusauswahl, AccuEQ, manuelle EQ-Presets, Digitalfilter, Nachtmodus, Stereo-Lautsprecherzuordnung, Music Optimizer und Cinema Filter – abhängig von Receiver und Quelle. |
 | HDMI / Display / Timer | HDMI-Ausgang, HDMI-Audioausgabe, HDMI-CEC, ARC, Display-Helligkeit und Einschlaftimer (**0–90 Minuten**, 0 schaltet ihn aus). |

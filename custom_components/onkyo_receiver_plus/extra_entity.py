@@ -1,7 +1,12 @@
 """Base for the auxiliary entities belonging to one Onkyo receiver."""
 
+from collections.abc import Callable, Iterable
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .extras import ReceiverExtras
 
@@ -29,3 +34,30 @@ class OnkyoExtraEntity(Entity):
                 self.hass, self._extras.signal, self.async_write_ha_state
             )
         )
+
+
+@callback
+def async_add_supported_entities(
+    entry: ConfigEntry,
+    extras: ReceiverExtras,
+    factories: dict[str, Callable[[], Entity]],
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Add one platform's entities for the controls the receiver supports.
+
+    Entities for controls already known are added now; the rest are added
+    when the receiver first reports a value for them.
+    """
+    added: set[str] = set()
+
+    @callback
+    def add(keys: Iterable[str]) -> None:
+        new = [key for key in factories if key in keys and key not in added]
+        if new:
+            added.update(new)
+            async_add_entities([factories[key]() for key in new])
+
+    add(extras.supported)
+    entry.async_on_unload(
+        async_dispatcher_connect(extras.manager.hass, extras.capability_signal, add)
+    )
