@@ -2,6 +2,7 @@
 
 import re
 from datetime import datetime
+from functools import partial
 from typing import TYPE_CHECKING
 
 from homeassistant.components.sensor import RestoreSensor, SensorDeviceClass, SensorEntity, SensorStateClass
@@ -12,7 +13,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_call_later
 
 from .const import DOMAIN
-from .extra_entity import OnkyoExtraEntity
+from .extra_entity import OnkyoExtraEntity, async_add_supported_entities
 from .extras import ReceiverExtras
 from .radio_controls import DabScanStatus
 from .tunein import station_name
@@ -29,11 +30,18 @@ async def async_setup_entry(
         async_add_entities([DabScanStatus(entry.runtime_data)])
     async_add_entities([LastPlayedTrack(entry)])
     if (extras := entry.runtime_data.extras) is not None:
-        async_add_entities(
-            OnkyoReceiverSensor(extras, key)
-            for key in ("audio_signal", "audio_input_channels", "audio_output_channels",
-                        "video_signal", "video_hdr", "display", "firmware_version",
-                        "speaker_configuration", "receiver_temperature", "hdmi_routing")
+        async_add_supported_entities(
+            entry,
+            extras,
+            {
+                key: partial(OnkyoReceiverSensor, extras, key)
+                for key in (
+                    "audio_signal", "audio_input_channels", "audio_output_channels",
+                    "video_signal", "video_hdr", "display", "firmware_version",
+                    "speaker_configuration", "receiver_temperature", "hdmi_routing",
+                )
+            },
+            async_add_entities,
         )
 
 

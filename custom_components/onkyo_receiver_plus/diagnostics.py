@@ -43,6 +43,8 @@ async def async_get_config_entry_diagnostics(
         "model_name": manager.info.model_name,
         "connected": manager.connected,
         "firmware_version": data.extras.firmware if data.extras is not None else None,
+        "verified_model": data.extras.verified if data.extras is not None else False,
+        "supported_controls": sorted(data.extras.supported) if data.extras is not None else [],
         "hdmi_ports": {source.value: port for source, port in manager.hdmi_ports.items()},
         "options": options,
         "channel_muting": {
