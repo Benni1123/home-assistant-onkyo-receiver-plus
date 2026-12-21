@@ -1,10 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.6.3
 
 - Offer the extra controls on every eISCP receiver, not only the TX-NR6050. On other models each control is added once the receiver reports a value for it, and the integration remembers which controls the receiver has, so their entities stay in place while it is in standby. The TX-NR6050 still gets all of its controls up front.
 - Add a temporary center level control (−12 to +12 dB in 0.5 dB steps) for receivers that report it.
+- Make the temporary subwoofer level available on other models when the receiver reports it.
 - Diagnostics list the controls the receiver has reported.
+
+Thanks to [@nickwilkie](https://github.com/nickwilkie) for [PR #1](https://github.com/Benni1123/home-assistant-onkyo-receiver-plus/pull/1) and hardware testing on the TX-RZ830.
 
 ## 0.6.2
 
