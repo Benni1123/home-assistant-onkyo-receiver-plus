@@ -9,7 +9,7 @@
 ## Compatibility
 
 - **Home Assistant:** 2026.11.3 or newer.
-- **Tested receiver:** Onkyo TX-NR6050. Other eISCP-compatible Onkyo, Integra, and Pioneer models may work for basic controls. Advanced features and remote keys vary by model, firmware, input, and listening mode. Older Pioneer models that use the Pioneer protocol are not supported.
+- **Tested receivers:** Onkyo TX-NR6050, where every control is created up front. On other eISCP-compatible Onkyo, Integra, and Pioneer models, the extra controls (tone, levels, sleep timer, EQ, HDMI and display settings, signal sensors) are added as the receiver reports them: turn the main zone on once and they appear within a few seconds, and they stay in place while the receiver is in standby. The TX-RZ830 has been checked this way. Remote keys vary by model, firmware, input, and listening mode. Older Pioneer models that use the Pioneer protocol are not supported.
 - **Network:** Home Assistant must be able to reach the receiver over TCP port `60128`. Receiver artwork additionally needs HTTP access to the AVR. Enable **Network Standby** on the receiver if you want Home Assistant to turn it on from standby.
 
 ## Features
@@ -21,7 +21,7 @@ Zones, controls, and sensors are grouped under one receiver device in Home Assis
 | Media players / zones | Power, mute, volume, input selection and listening modes. Available zones are discovered and grouped under the same device. Extra controls and browsing target the main zone; do not assume every feature is available in Zone 2. |
 | Volume | Immediate or confirmed stepwise adjustment using the **standard HA slider**, maximum-volume ceiling, adjustable step delay and receiver volume resolution. No separate custom slider required. |
 | Input names | Receiver names and reported HDMI assignments, such as **HDMI 2 / Console**. Options refresh these over the shared connection when opened. Optional automatic name import and HDMI prefixes; custom HA aliases remain possible. |
-| Subwoofer | Temporary trim: **−15 to +12 dB in 0.5 dB steps**. This is not permanent speaker calibration and resets in standby. |
+| Subwoofer / center | Temporary trim: subwoofer **−15 to +12 dB**, center **−12 to +12 dB** (where the receiver reports it), both in **0.5 dB steps**. This is not permanent speaker calibration and resets in standby. |
 | Tone / dialog / timing | Bass and treble (**−10 to +10 dB**), dialog level (**0–5**), DTS:X Dialog Control (**0–6 dB**, when available), A/V sync (**0–500 ms in 5 ms steps**). |
 | Listening / EQ | Listening-mode selection, AccuEQ, manual EQ presets, digital filter, Late Night, stereo speaker assignment, Music Optimizer and Cinema Filter, subject to receiver/source support. |
 | HDMI / display / sleep | HDMI output selection, HDMI audio output, HDMI-CEC, ARC, display brightness and sleep timer (**0–90 minutes**, 0 disables it). |

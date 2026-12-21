@@ -1,6 +1,8 @@
-"""Temporary subwoofer level for the Onkyo TX-NR6050."""
+"""Level, tone and timer controls of the receiver."""
 
+from collections.abc import Callable
 from datetime import datetime
+from functools import partial
 from typing import TYPE_CHECKING
 
 from aioonkyo import Status, Zone, query, status
@@ -10,13 +12,22 @@ from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.const import UnitOfFrequency, UnitOfSoundPressure, UnitOfTime
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_call_later
 
-from .extra_entity import OnkyoExtraEntity
+from .extra_entity import OnkyoExtraEntity, async_add_supported_entities
 from .extras import ReceiverExtras, integer_parameter
 from .receiver import ReceiverManager
-from .subwoofer import LEVEL_STEP, MAX_LEVEL, MIN_LEVEL, decode_level, encode_level
+from .subwoofer import (
+    CENTER_MAX_LEVEL,
+    CENTER_MIN_LEVEL,
+    LEVEL_STEP,
+    MAX_LEVEL,
+    MIN_LEVEL,
+    decode_level,
+    encode_level,
+)
 from .radio_controls import FmFrequency
 
 if TYPE_CHECKING:
@@ -30,26 +41,29 @@ async def async_setup_entry(
     entry: OnkyoConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up the verified subwoofer control."""
+    """Set up the level and timer controls the receiver supports."""
     manager = entry.runtime_data.manager
     if getattr(entry.runtime_data, "fm", None) is not None:
         async_add_entities([FmFrequency(entry.runtime_data)])
-    if manager.info.model_name.upper() == "TX-NR6050":
-        async_add_entities([OnkyoSubwooferLevel(manager)])
-    if (extras := entry.runtime_data.extras) is not None:
-        async_add_entities(
-            OnkyoReceiverNumber(extras, key, low, high, step, unit)
-            for key, low, high, step, unit in (
-                ("bass", -10, 10, 1, UnitOfSoundPressure.DECIBEL),
-                ("treble", -10, 10, 1, UnitOfSoundPressure.DECIBEL),
-                ("vocal", 0, 5, 1, None),
-                ("dts_dialog", 0, 6, 1, UnitOfSoundPressure.DECIBEL),
-                ("av_sync", 0, 500, 5, UnitOfTime.MILLISECONDS),
-                ("sleep_timer", 0, 90, 1, UnitOfTime.MINUTES),
-                ("tuner_preset", 1, 40, 1, None),
-                ("fm_frequency", 87.5, 108.0, 0.05, UnitOfFrequency.MEGAHERTZ),
-            )
-        )
+    if (extras := entry.runtime_data.extras) is None:
+        return
+    factories: dict[str, Callable[[], Entity]] = {
+        "subwoofer_level": lambda: OnkyoSubwooferLevel(manager),
+    }
+    for key, low, high, step, unit in (
+        ("bass", -10, 10, 1, UnitOfSoundPressure.DECIBEL),
+        ("treble", -10, 10, 1, UnitOfSoundPressure.DECIBEL),
+        ("vocal", 0, 5, 1, None),
+        ("dts_dialog", 0, 6, 1, UnitOfSoundPressure.DECIBEL),
+        ("av_sync", 0, 500, 5, UnitOfTime.MILLISECONDS),
+        ("sleep_timer", 0, 90, 1, UnitOfTime.MINUTES),
+        ("tuner_preset", 1, 40, 1, None),
+        ("fm_frequency", 87.5, 108.0, 0.05, UnitOfFrequency.MEGAHERTZ),
+        ("center_level", CENTER_MIN_LEVEL, CENTER_MAX_LEVEL, LEVEL_STEP,
+         UnitOfSoundPressure.DECIBEL),
+    ):
+        factories[key] = partial(OnkyoReceiverNumber, extras, key, low, high, step, unit)
+    async_add_supported_entities(entry, extras, factories, async_add_entities)
 
 
 class OnkyoReceiverNumber(OnkyoExtraEntity, NumberEntity):

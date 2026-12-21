@@ -124,7 +124,8 @@
       "dts_dialog": {"name": "DTS:X Dialog Control"},
       "sleep_timer": {"name": "Einschlaftimer"},
       "tuner_preset": {"name": "Radio-Speicherplatz"},
-      "fm_frequency": {"name": "UKW-Frequenz"}
+      "fm_frequency": {"name": "UKW-Frequenz"},
+      "center_level": {"name": "Center-Pegel (temporär)"}
     },
     "switch": {
       "music_optimizer": {"name": "Music Optimizer"},

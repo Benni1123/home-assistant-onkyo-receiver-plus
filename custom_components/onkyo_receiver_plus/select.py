@@ -1,13 +1,16 @@
 """Receiver options exposed as select entities."""
 
+from collections.abc import Callable
+from functools import partial
 from typing import TYPE_CHECKING
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .extra_entity import OnkyoExtraEntity
+from .extra_entity import OnkyoExtraEntity, async_add_supported_entities
 from .radio_controls import FmEditSelection
 from .extras import (
     ACCUEQ,
@@ -31,16 +34,18 @@ async def async_setup_entry(
 ) -> None:
     if getattr(entry.runtime_data, "fm", None) is not None:
         async_add_entities([FmEditSelection(entry.runtime_data)])
-    if (extras := entry.runtime_data.extras) is not None:
-        async_add_entities(
-            OnkyoReceiverSelect(extras, key, values)
-            for key, values in (
-                ("dimmer", DIMMER), ("late_night", NIGHT), ("hdmi_output", OUTPUT),
-                ("accueq", ACCUEQ), ("manual_eq", MANUAL_EQ),
-                ("digital_filter", DIGITAL_FILTER), ("stereo_assign", STEREO_ASSIGN),
-            )
+    if (extras := entry.runtime_data.extras) is None:
+        return
+    factories: dict[str, Callable[[], Entity]] = {
+        key: partial(OnkyoReceiverSelect, extras, key, values)
+        for key, values in (
+            ("dimmer", DIMMER), ("late_night", NIGHT), ("hdmi_output", OUTPUT),
+            ("accueq", ACCUEQ), ("manual_eq", MANUAL_EQ),
+            ("digital_filter", DIGITAL_FILTER), ("stereo_assign", STEREO_ASSIGN),
         )
-        async_add_entities([OnkyoTunerPresetSelect(extras)])
+    }
+    factories["tuner_preset"] = partial(OnkyoTunerPresetSelect, extras)
+    async_add_supported_entities(entry, extras, factories, async_add_entities)
 
 
 class OnkyoTunerPresetSelect(OnkyoExtraEntity, SelectEntity):

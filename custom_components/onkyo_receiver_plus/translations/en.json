@@ -151,7 +151,8 @@
       "dts_dialog": {"name": "DTS:X Dialog Control"},
       "sleep_timer": {"name": "Sleep timer"},
       "tuner_preset": {"name": "Radio preset"},
-      "fm_frequency": {"name": "FM frequency"}
+      "fm_frequency": {"name": "FM frequency"},
+      "center_level": {"name": "Center level (temporary)"}
     },
     "switch": {
       "music_optimizer": {"name": "Music Optimizer"},

@@ -21,7 +21,7 @@ from .const import (
     ListeningMode,
 )
 from .coordinator import ChannelMutingCoordinator
-from .extras import ReceiverExtras
+from .extras import ReceiverExtras, async_remove_capabilities
 from .fm import FmStations
 from .dab import DabRadio
 from .receiver import ReceiverManager, async_interview
@@ -100,8 +100,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: OnkyoConfigEntry) -> Non
         sources,
         sound_modes,
         channel_muting_coordinator,
-        ReceiverExtras(manager) if info.model_name.upper() == "TX-NR6050" else None,
+        ReceiverExtras(manager),
     )
+    await entry.runtime_data.extras.async_load()
 
     fm = FmStations(hass, entry.entry_id, manager)
     dab = DabRadio(hass, entry.entry_id, manager) if info.model_name.upper() == "TX-NR6050" else None
@@ -121,6 +122,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: OnkyoConfigEntry) -> Non
                 translation_key="cannot_connect",
                 translation_placeholders={"host": host},
             ) from exc
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: OnkyoConfigEntry) -> None:
+    """Forget the controls the removed entry's receiver reported."""
+    await async_remove_capabilities(hass, entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: OnkyoConfigEntry) -> None:

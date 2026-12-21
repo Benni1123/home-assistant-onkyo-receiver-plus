@@ -1,5 +1,6 @@
 """Switch platform."""
 
+from functools import partial
 import logging
 from typing import TYPE_CHECKING, Any, override
 
@@ -13,7 +14,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import Channel, ChannelMutingCoordinator
-from .extra_entity import OnkyoExtraEntity
+from .extra_entity import OnkyoExtraEntity, async_add_supported_entities
 from .extras import ReceiverExtras
 
 if TYPE_CHECKING:
@@ -29,9 +30,16 @@ async def async_setup_entry(
 ) -> None:
     """Set up switch platform for config entry."""
     if (extras := entry.runtime_data.extras) is not None:
-        async_add_entities(
-            OnkyoReceiverSwitch(extras, key)
-            for key in ("music_optimizer", "hdmi_cec", "hdmi_audio_out", "arc", "cinema_filter")
+        async_add_supported_entities(
+            entry,
+            extras,
+            {
+                key: partial(OnkyoReceiverSwitch, extras, key)
+                for key in (
+                    "music_optimizer", "hdmi_cec", "hdmi_audio_out", "arc", "cinema_filter",
+                )
+            },
+            async_add_entities,
         )
 
     @callback
